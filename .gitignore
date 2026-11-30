@@ -1,0 +1,35 @@
+# Dependencies & build output
+/node_modules/
+/.next/
+/out/
+/build/
+tsconfig.tsbuildinfo
+next-env.d.ts
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Backup & temporary files
+*.bak
+*.bak*
+*.orig
+*.tmp
+*.log
+npm-debug.log*
+
+# Runtime uploads, local data dumps & one-off server scripts
+/uploads/
+/Cà Mau/
+/Rạch Giá/
+/scripts/
+/cron-daily-sync.sh
+/check_*.js
+/test_*.js
+/scratch_query*.js
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+/.impeccable/

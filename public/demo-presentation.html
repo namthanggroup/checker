@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thuyết Trình Demo AppChecker V2.0 - Tập Đoàn Nam Thắng</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"Space Grotesk"', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#f4f8ee',
+              100: '#e5f0d9',
+              500: '#8BC34A',
+              600: '#689F38',
+              700: '#4a7c29',
+              800: '#33691E',
+              900: '#1b3b10',
+              950: '#0e2008',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      overflow: hidden;
+      user-select: none;
+      background-color: #0b110a;
+    }
+    .slide {
+      display: none;
+      animation: fadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    .slide.active {
+      display: flex;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .glass-card {
+      background: rgba(22, 33, 20, 0.7);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(139, 195, 74, 0.2);
+    }
+    .gradient-text {
+      background: linear-gradient(135deg, #AEEA00 0%, #8BC34A 50%, #CDDC39 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .badge-pill {
+      box-shadow: 0 0 15px rgba(139, 195, 74, 0.25);
+    }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #131d11; }
+    ::-webkit-scrollbar-thumb { background: #33691e; border-radius: 4px; }
+  </style>
+</head>
+<body class="text-slate-100 h-screen w-screen flex flex-col justify-between selection:bg-brand-500 selection:text-black">
+
+  <!-- TOP BAR -->
+  <header class="h-16 px-6 border-b border-brand-800/40 bg-black/40 backdrop-blur-md flex items-center justify-between z-30 shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-800 to-brand-500 p-0.5 shadow-lg shadow-brand-500/20 flex items-center justify-center">
+        <div class="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
+          <i data-lucide="shield-check" class="w-5 h-5 text-brand-500"></i>
+        </div>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-extrabold tracking-wider uppercase text-brand-500">TẬP ĐOÀN NAM THẮNG</span>
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-400 font-mono border border-brand-500/30">V2.0 PRO</span>
+        </div>
+        <h1 class="text-sm font-bold text-white tracking-tight">Hệ Thống Đối Soát Doanh Thu & Kết Nối Tính Lương Tự Động</h1>
+      </div>
+    </div>
+
+    <!-- Quick Navigation / Controls -->
+    <div class="flex items-center gap-3">
+      <button onclick="toggleSpeakerNotes()" title="Bật/Tắt Lời thoại thuyết trình (Phím N)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-brand-800/60 hover:border-brand-500 text-xs font-semibold text-slate-300 hover:text-white transition cursor-pointer">
+        <i data-lucide="mic" class="w-3.5 h-3.5 text-brand-400"></i>
+        <span class="hidden sm:inline">Lời Thoại MC</span>
+      </button>
+
+      <button onclick="toggleFullScreen()" title="Toàn màn hình (Phím F)" class="p-2 rounded-lg bg-slate-900 border border-brand-800/60 hover:border-brand-500 text-slate-300 hover:text-white transition cursor-pointer">
+        <i data-lucide="maximize" class="w-3.5 h-3.5"></i>
+      </button>
+
+      <div class="h-4 w-px bg-slate-800"></div>
+
+      <div class="flex items-center gap-1 bg-slate-900/80 px-2 py-1 rounded-lg border border-brand-900/80">
+        <button onclick="prevSlide()" class="p-1 hover:text-brand-400 disabled:opacity-30 cursor-pointer" id="btnPrev">
+          <i data-lucide="chevron-left" class="w-4 h-4"></i>
+        </button>
+        <span class="font-mono text-xs px-2 text-brand-400 font-bold" id="slideIndicator">1 / 10</span>
+        <button onclick="nextSlide()" class="p-1 hover:text-brand-400 disabled:opacity-30 cursor-pointer" id="btnNext">
+          <i data-lucide="chevron-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- PROGRESS BAR -->
+  <div class="w-full h-1 bg-slate-950 shrink-0">
+    <div id="progressBar" class="h-full bg-gradient-to-r from-brand-600 via-brand-500 to-lime-300 transition-all duration-300" style="width: 10%;"></div>
+  </div>
+
+  <!-- MAIN SLIDES CONTAINER -->
+  <main class="flex-1 relative overflow-hidden flex items-center justify-center p-6 md:p-12">
+
+    <!-- SLIDE 1: COVER -->
+    <section class="slide active flex-col justify-center items-center text-center max-w-4xl mx-auto space-y-8" data-notes="Kính chào Ban Lãnh Đạo và các anh chị! Hôm nay tôi xin trân trọng giới thiệu Hệ thống AppChecker V2.0 - Giải pháp số hóa quy trình đối soát doanh thu vận tải taxi cho Tập đoàn Nam Thắng. Hệ thống cho phép click một nút để tự động đồng bộ toàn bộ Hợp Đồng Tour, App Khách Hàng, Khuyến Mãi và VNPAY, tự động đối soát với cuốc xe đồng hồ cơ trên taxi, phát hiện gian lận lộ trình và chốt trực tiếp lên database của phần mềm tính lương tài xế.">
+      <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-brand-500/10 border border-brand-500/30 text-brand-400 text-xs font-semibold badge-pill">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 animate-pulse"></i>
+        <span>GIẢI PHÁP ĐỐI SOÁT & QUẢN LÝ DOANH THU TOÀN DIỆN</span>
+      </div>
+
+      <div class="space-y-4">
+        <h2 class="text-4xl md:text-6xl font-extrabold tracking-tight leading-tight">
+          HỆ THỐNG ĐỐI SOÁT DOANH THU<br/>
+          <span class="gradient-text">& CHỐT LƯƠNG TỰ ĐỘNG</span>
+        </h2>
+        <p class="text-lg md:text-xl text-slate-300 max-w-2xl mx-auto font-light leading-relaxed">
+          Tự động đồng bộ nguồn cước, đối soát cự ly lộ trình với đồng hồ taxi, kiểm soát hợp đồng tour và chốt thẳng vào cơ sở dữ liệu tính lương.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 w-full pt-4">
+        <div class="glass-card p-4 rounded-2xl border-brand-800/40 text-left">
+          <div class="text-brand-400 font-mono text-xl font-bold">1-Click Đồng Bộ</div>
+          <div class="text-xs text-slate-400 mt-1">Hợp Đồng, App KH, Khuyến Mãi, VNPAY</div>
+        </div>
+        <div class="glass-card p-4 rounded-2xl border-brand-800/40 text-left">
+          <div class="text-brand-400 font-mono text-xl font-bold">Dò Lộ Trình</div>
+          <div class="text-xs text-slate-400 mt-1">Đúng thu theo App, Sai thu Đồng Hồ</div>
+        </div>
+        <div class="glass-card p-4 rounded-2xl border-brand-800/40 text-left">
+          <div class="text-brand-400 font-mono text-xl font-bold">Thực Thu Hợp Đồng</div>
+          <div class="text-xs text-slate-400 mt-1">Truy thu km vượt, giờ chờ, hủy &lt; 20km</div>
+        </div>
+        <div class="glass-card p-4 rounded-2xl border-brand-800/40 text-left">
+          <div class="text-brand-400 font-mono text-xl font-bold">Chốt Lên DB Lương</div>
+          <div class="text-xs text-slate-400 mt-1">Lưu trực tiếp vào database app tính lương</div>
+        </div>
+      </div>
+
+      <div class="pt-2 text-xs text-slate-500 font-mono">
+        Nhấn phím <span class="px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-slate-300">→</span> hoặc Click mũi tên để xem trang tiếp theo
+      </div>
+    </section>
+
+    <!-- SLIDE 2: PAIN POINTS & OPERATIONS -->
+    <section class="slide flex-col justify-center max-w-5xl mx-auto space-y-6 w-full" data-notes="Trước đây trong công tác vận hành thực tế tại các chi nhánh Rạch Giá, Cà Mau, Bạc Liêu, Vĩnh Long: Kế toán phải dò từng cuốc xe đồng hồ bằng tay; tài xế đi hợp đồng tour thường nhập sai số tiền thực thu hoặc khai báo khống; các cuốc hợp đồng dưới 20km không đủ điều kiện nhưng vẫn được tính theo giá hợp đồng gây thất thoát; ngoài ra cuốc app và VNPAY chạy lệch lộ trình nhưng vẫn thanh toán theo giá app thấp hơn khiến doanh nghiệp mất tiền cước thực tế.">
+      <div class="space-y-2">
+        <span class="text-xs font-extrabold uppercase tracking-widest text-rose-400 flex items-center gap-1.5">
+          <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+          THỰC TRẠNG VẬN HÀNH & NỖI ĐAU QUẢN LÝ
+        </span>
+        <h3 class="text-3xl md:text-4xl font-extrabold text-white">Những Điểm Nghẽn Khi Dò Soát Thủ Công</h3>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
+        <div class="glass-card p-6 rounded-2xl border-rose-900/40 hover:border-rose-500/40 transition">
+          <div class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center mb-4">
+            <i data-lucide="file-x" class="w-5 h-5"></i>
+          </div>
+          <h4 class="text-lg font-bold text-white mb-2">Lái Xe Nhập Sai Thực Thu Hợp Đồng</h4>
+          <p class="text-sm text-slate-300 leading-relaxed">
+            Tài xế tự nhập số tiền thực thu bên hợp đồng không khớp với quy định, không tính đủ số km vượt trội, không thu đủ tiền phụ phí giờ chờ phát sinh trong chuyến đi.
+          </p>
+        </div>
+
+        <div class="glass-card p-6 rounded-2xl border-rose-900/40 hover:border-rose-500/40 transition">
+          <div class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center mb-4">
+            <i data-lucide="navigation-off" class="w-5 h-5"></i>
+          </div>
+          <h4 class="text-lg font-bold text-white mb-2">Gian Lận Lộ Trình Cuốc App & VNPAY</h4>
+          <p class="text-sm text-slate-300 leading-relaxed">
+            Khách đặt cự ly ngắn trên App hoặc VNPAY nhưng xe chở khách đi đường vòng xa hơn. Nếu không dò đối soát với đồng hồ taxi sẽ chỉ thu được cước app rẻ, làm thất thoát doanh thu xe.
+          </p>
+        </div>
+
+        <div class="glass-card p-6 rounded-2xl border-rose-900/40 hover:border-rose-500/40 transition">
+          <div class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center mb-4">
+            <i data-lucide="shield-alert" class="w-5 h-5"></i>
+          </div>
+          <h4 class="text-lg font-bold text-white mb-2">Hợp Đồng Dưới 20Km & Trùng Cuốc Xanh SM</h4>
+          <p class="text-sm text-slate-300 leading-relaxed">
+            Các hợp đồng cự ly dưới 20km không đủ điều kiện vẫn bị tính giá tour, hoặc một cuốc xe vừa nhập hợp đồng vừa chạy app Xanh SM dẫn đến việc tính trùng nguồn doanh thu.
+          </p>
+        </div>
+
+        <div class="glass-card p-6 rounded-2xl border-rose-900/40 hover:border-rose-500/40 transition">
+          <div class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-400 flex items-center justify-center mb-4">
+            <i data-lucide="database-zap" class="w-5 h-5"></i>
+          </div>
+          <h4 class="text-lg font-bold text-white mb-2">Chậm Trễ Khi Đẩy Dữ Liệu Tính Lương</h4>
+          <p class="text-sm text-slate-300 leading-relaxed">
+            Sau khi chốt sổ, kế toán phải chuyển file thủ công sang bộ phận nhân sự lương. Thiếu kết nối database trực tiếp khiến quy trình tính lương tài xế bị kéo dài và dễ phát sinh sai sót.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: 1-CLICK SYNC ALL SOURCES -->
+    <section class="slide flex-col justify-center max-w-5xl mx-auto space-y-6 w-full" data-notes="Giải pháp đầu tiên là cơ chế Đồng Bộ Dữ Liệu Tự Động 1-Click. Kế toán chỉ cần bấm nút tương ứng trên màn hình: Một là nút Đồng Bộ Hợp Đồng để kết nối trực tiếp database NhapHopDong; Hai là nút Đồng Bộ App & Khuyến Mãi để kéo các cuốc app và tự nạp luôn voucher khuyến mãi từ Google Sheet; Ba là nút Đồng Bộ VNPAY để lấy cuốc thanh toán VNPAY-QR. Toàn bộ các nguồn này sẽ được tự động đưa về ca kinh doanh và sẵn sàng đối soát với cuốc xe đồng hồ trên taxi.">
+      <div class="space-y-2">
+        <span class="text-xs font-extrabold uppercase tracking-widest text-brand-400 flex items-center gap-1.5">
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          TỰ ĐỘNG HÓA NGUỒN CƯỚC
+        </span>
+        <h3 class="text-3xl md:text-4xl font-extrabold text-white">Click 1 Nút Đồng Bộ Nhanh Toàn Bộ Nguồn Dữ Liệu</h3>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5 pt-2 text-left">
+        <!-- 1. Hợp đồng -->
+        <div class="glass-card p-6 rounded-2xl border-blue-500/30 hover:border-blue-400 transition space-y-3">
+          <div class="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center">
+            <i data-lucide="database" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h4 class="text-base font-bold text-white">Hợp Đồng / Tour Du Lịch</h4>
+            <span class="text-xs font-mono text-blue-400">Database: dangKyHopDongv2-NamThang</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Click nút <strong>"Đồng Bộ Hợp Đồng"</strong>: Hệ thống kết nối thẳng vào bảng <code>NhapHopDong</code>, lấy đúng các cuốc xe chạy trong ca (05:00 hôm nay đến 05:00 sáng hôm sau) của các xe thuộc công ty quản lý.
+          </p>
+        </div>
+
+        <!-- 2. App & Khuyến Mãi -->
+        <div class="glass-card p-6 rounded-2xl border-brand-500/30 hover:border-brand-400 transition space-y-3">
+          <div class="w-10 h-10 rounded-xl bg-brand-500/20 text-brand-400 flex items-center justify-center">
+            <i data-lucide="smartphone" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h4 class="text-base font-bold text-white">App KH & Khuyến Mãi</h4>
+            <span class="text-xs font-mono text-brand-400">Sheet: APP KHÁCH HÀNG & KHUYẾN MÃI</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Click nút <strong>"Đồng Bộ App & Khuyến Mãi"</strong>: Lấy cuốc app giữ nguyên mốc thời gian ban đầu của khách đặt xe, tự động nạp tiếp sheet Khuyến Mãi để cập nhật tiền voucher và mã giảm giá.
+          </p>
+        </div>
+
+        <!-- 3. VNPAY -->
+        <div class="glass-card p-6 rounded-2xl border-teal-500/30 hover:border-teal-400 transition space-y-3">
+          <div class="w-10 h-10 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center">
+            <i data-lucide="credit-card" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h4 class="text-base font-bold text-white">Đối Tác VNPAY</h4>
+            <span class="text-xs font-mono text-teal-400">Sheet: ĐỐI TÁC VNPAY TRÊN ALI</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Click nút <strong>"Đồng Bộ VNPAY"</strong>: Tự động trích xuất các cuốc VNPAY theo số tài thuộc chi nhánh (RG, CM, BL, VL, AG) và sẵn sàng khớp cặp đối soát với đồng hồ xe.
+          </p>
+        </div>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-slate-900/90 border border-brand-500/30 text-xs text-slate-300 flex items-center justify-center gap-2">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-brand-400 shrink-0"></i>
+        <span>Tất cả dữ liệu sau khi đồng bộ sẽ được <strong>tự động dò tìm và khớp cặp với Cuốc xe đồng hồ thực tế trên taxi</strong>.</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: TOUR CONTRACT CALCULATION ENGINE -->
+    <section class="slide flex-col justify-center max-w-5xl mx-auto space-y-6 w-full" data-notes="Đối với Hợp Đồng và Tour du lịch, hệ thống tính toán chi tiết từng khoản tiền thực thu của tài xế. Cụ thể: Hệ thống tự động tính số kilomet vượt trội và tiền truy thu km vượt; tính số phút chờ vượt và tiền truy thu giờ chờ. Nếu lái xe cố tình nhập sai số tiền thực thu, hệ thống sẽ phát hiện chênh lệch và điều chỉnh về đúng công thức. Đặc biệt, hợp đồng dưới 20km không đủ điều kiện tour sẽ mặc định hủy hoặc tính cước lẻ đồng hồ; và nếu hợp đồng trùng với cuốc Xanh SM thì ưu tiên tính theo Xanh SM chứ không ghi nhận theo hợp đồng.">
+      <div class="space-y-2">
+        <span class="text-xs font-extrabold uppercase tracking-widest text-blue-400 flex items-center gap-1.5">
+          <i data-lucide="calculator" class="w-4 h-4"></i>
+          NGHIỆP VỤ HỢP ĐỒNG / TOUR
+        </span>
+        <h3 class="text-3xl md:text-4xl font-extrabold text-white">Tính Toán Chi Tiết Tiền Thực Thu Hợp Đồng</h3>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 text-left">
+        <div class="glass-card p-6 rounded-2xl border-slate-700 space-y-3">
+          <div class="flex items-center gap-2 text-white font-bold text-base">
+            <i data-lucide="milestone" class="w-5 h-5 text-blue-400"></i>
+            <h4>Truy Thu Km Vượt & Giờ Chờ Vượt</h4>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Hệ thống so sánh giữa lộ trình quy định trong hợp đồng và thực tế di chuyển đo bằng đồng hồ taxi:
+          </p>
+          <ul class="text-xs text-slate-300 space-y-2">
+            <li class="flex items-start gap-2">
+              <i data-lucide="check" class="w-4 h-4 text-brand-400 shrink-0 mt-0.5"></i>
+              <span><strong>Vượt Kilomet:</strong> Tự động tính <code>kmVuot = kmThucTe - kmQuyDinh</code> và nhân đơn giá truy thu km vượt theo bảng giá từng dòng xe 4 chỗ, 7 chỗ.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <i data-lucide="check" class="w-4 h-4 text-brand-400 shrink-0 mt-0.5"></i>
+              <span><strong>Vượt Giờ Chờ:</strong> Tự động tính <code>phutChoVuot</code> và truy thu tiền chờ phát sinh ngoài thời gian thỏa thuận.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <i data-lucide="check" class="w-4 h-4 text-brand-400 shrink-0 mt-0.5"></i>
+              <span><strong>Lái Xe Nhập Sai Thực Thu:</strong> Hệ thống tự tính <code>thucThuChuan = giaHopDong + tongTruyThu</code>, tự động cảnh báo và chấn chỉnh nếu tài xế nhập sai.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="glass-card p-6 rounded-2xl border-slate-700 space-y-3">
+          <div class="flex items-center gap-2 text-white font-bold text-base">
+            <i data-lucide="shield-check" class="w-5 h-5 text-amber-400"></i>
+            <h4>Điều Kiện Chặt Chẽ: Cự Ly & Trùng Cuốc</h4>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Các quy tắc nghiệp vụ ngăn chặn tình trạng khai gian hợp đồng:
+          </p>
+          <div class="space-y-3 text-xs">
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+              <span class="font-bold text-amber-400">Quy tắc cự ly &lt; 20 km:</span>
+              <p class="text-slate-300 mt-1">Các hợp đồng chạy thực tế dưới 20 km được đánh giá là không đủ điều kiện tour, hệ thống sẽ mặc định hủy hoặc chuyển về tính cước theo đồng hồ thông thường.</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+              <span class="font-bold text-cyan-400">Trùng với cuốc Xanh SM:</span>
+              <p class="text-slate-300 mt-1">Nếu một cuốc xe vừa phát sinh từ hợp đồng vừa có lệnh cuốc từ đối tác Xanh SM, hệ thống sẽ ưu tiên ghi nhận theo Xanh SM và không ghi nhận theo hợp đồng.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: ROUTE & DISTANCE VERIFICATION (APP, VNPAY, XANH SM) -->
+    <section class="slide flex-col justify-center max-w-5xl mx-auto space-y-6 w-full" data-notes="Đối với các cuốc App Khách Hàng, VNPAY và Xanh SM: Hệ thống sẽ dò theo cự ly kilomet thực tế trên đồng hồ để xác định xe có chạy đúng lộ trình hay không. Nếu cự ly đồng hồ khớp với cự ly đặt của App, tức là chạy đúng lộ trình, hệ thống sẽ thu theo giá App. Nhưng nếu cự ly đồng hồ cao hơn nhiều do tài xế chạy sai lộ trình hoặc chở khách đi thêm điểm, hệ thống sẽ tự động chuyển sang thu theo giá cước đồng hồ để công ty không bị thất thoát tiền cước. Đồng thời, phần mềm tích hợp chức năng tra cứu lộ trình trực tiếp để kế toán kiểm tra gian lận ngay lập tức.">
+      <div class="space-y-2">
+        <span class="text-xs font-extrabold uppercase tracking-widest text-emerald-400 flex items-center gap-1.5">
+          <i data-lucide="map-pin" class="w-4 h-4"></i>
+          KIỂM SOÁT LỘ TRÌNH ĐI XE
+        </span>
+        <h3 class="text-3xl md:text-4xl font-extrabold text-white">Dò Cự Ly Kilomet & Tra Cứu Lộ Trình Chống Gian Lận</h3>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 text-left">
+        <!-- Rule 1: Dò cự ly -->
+        <div class="glass-card p-6 rounded-2xl border-slate-700 space-y-3">
+          <div class="flex items-center gap-2 text-white font-bold text-base">
+            <i data-lucide="git-compare" class="w-5 h-5 text-emerald-400"></i>
+            <h4>Dò Cự Ly Km (App KH, VNPAY, Xanh SM)</h4>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Hệ thống so khớp quãng đường giữa dữ liệu đối tác và đồng hồ taxi:
+          </p>
+          <div class="space-y-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-emerald-200">
+              <span class="font-bold flex items-center gap-1.5 text-emerald-300 mb-1">
+                <i data-lucide="check-circle" class="w-4 h-4"></i>
+                ĐÚNG LỘ TRÌNH &rarr; THU THEO GIÁ APP
+              </span>
+              <span>Cự ly đồng hồ nằm trong ngưỡng sai lệch cho phép so với cự ly App: Ghi nhận doanh thu thực tế theo giá cước App / Đối tác.</span>
+            </div>
+
+            <div class="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-200">
+              <span class="font-bold flex items-center gap-1.5 text-rose-300 mb-1">
+                <i data-lucide="alert-octagon" class="w-4 h-4"></i>
+                SAI LỘ TRÌNH &rarr; THU THEO ĐỒNG HỒ
+              </span>
+              <span>Cự ly đồng hồ vượt ngưỡng (xe chạy đường vòng hoặc chở khách phát sinh điểm đến khác): Hệ thống tự động chuyển sang thu theo giá cước đồng hồ taxi.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Rule 2: Tra cứu lộ trình trực tiếp -->
+        <div class="glass-card p-6 rounded-2xl border-slate-700 space-y-3">
+          <div class="flex items-center gap-2 text-white font-bold text-base">
+            <i data-lucide="map" class="w-5 h-5 text-cyan-400"></i>
+            <h4>Tra Cứu Lộ Trình Trực Tiếp Để Phát Hiện Gian Lận</h4>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Tính năng hỗ trợ kế toán và thanh tra giám sát lộ trình tức thì:
+          </p>
+          <ul class="text-xs text-slate-300 space-y-2.5">
+            <li class="flex items-start gap-2">
+              <i data-lucide="search" class="w-4 h-4 text-cyan-400 shrink-0 mt-0.5"></i>
+              <span><strong>Tra cứu điểm đón - điểm trả:</strong> Hiển thị trực tiếp địa chỉ đón, trả, thời gian lên xe, xuống xe trên từng dòng hợp đồng hoặc cuốc app.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <i data-lucide="eye" class="w-4 h-4 text-cyan-400 shrink-0 mt-0.5"></i>
+              <span><strong>Phát hiện xe chạy khống / xe gian lận:</strong> Đối chiếu hành trình di chuyển thực tế trên bản đồ so với phiếu đăng ký hợp đồng tour.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <i data-lucide="check" class="w-4 h-4 text-cyan-400 shrink-0 mt-0.5"></i>
+              <span><strong>Minh bạch bằng chứng khi xử phạt:</strong> Cung cấp dữ liệu chi tiết giờ bắt đầu, giờ kết thúc, số km có khách để xử lý vi phạm tài xế.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: REAL-TIME REVENUE SUMMARY (34 ITEMS) -->
+    <section class="slide flex-col justify-center max-w-5xl mx-auto space-y-6 w-full" data-notes="Sau khi dữ liệu các nguồn được đối soát, toàn bộ số liệu được tổng hợp trực tiếp vào Tab Tổng Hợp Doanh Thu với 34 chỉ số tài chính được tính toán Real-Time. Kế toán không cần chờ đến cuối ngày hay đợi file tổng hợp, mọi biến động cước, tiền truy thu, cước trừ, thực thu tài xế đều được cập nhật từng giây.">
+      <div class="space-y-2">
+        <span class="text-xs font-extrabold uppercase tracking-widest text-brand-400 flex items-center gap-1.5">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+          BẢNG TỔNG HỢP TÀI CHÍNH
+        </span>
+        <h3 class="text-3xl md:text-4xl font-extrabold text-white">Bảng Tổng Hợp Doanh Thu Real-Time (34 Mục)</h3>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 text-left">
+        <div class="glass-card p-6 rounded-2xl border-slate-700 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+            <h4 class="font-bold text-white text-base">Cơ Cấu 34 Mục Chỉ Số Doanh Thu</h4>
+            <span class="px-2 py-0.5 rounded bg-brand-500/20 text-brand-400 font-mono text-[10px] font-bold">REAL-TIME DATA</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Dữ liệu được tính toán trực tiếp từ các cuốc xe đang có trong ca:
+          </p>
+          <div class="space-y-2 text-xs font-mono">
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <span class="text-brand-400 font-bold">• Mục 1 - 8:</span> Doanh thu đồng hồ thô, cuốc lẻ, km có khách, km rỗng.
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <span class="text-brand-400 font-bold">• Mục 9 - 16:</span> Doanh thu thực tế từng nguồn (Hợp đồng, App KH, VNPAY, Xanh SM).
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <span class="text-brand-400 font-bold">• Mục 17 - 26:</span> Các khoản trừ cuốc, truy thu km vượt, truy thu giờ chờ.
+            </div>
+            <div class="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+              <span class="text-brand-400 font-bold">• Mục 27 - 33:</span> Doanh thu thực tế lái xe nộp về công ty.
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card p-6 rounded-2xl border-amber-500/40 space-y-3 bg-gradient-to-br from-amber-950/20 to-slate-900">
+          <div class="flex items-center justify-between border-b border-amber-900/40 pb-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="users" class="w-5 h-5 text-amber-400"></i>
+              <h4 class="font-bold text-white text-base">Mục 34: Đội Xe & Kiểm Soát Nhân Sự</h4>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px] font-bold">RẠCH GIÁ</span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Kiểm soát chặt chẽ nhân sự lái xe lên ca:
+          </p>
+          <div class="p-4 rounded-xl bg-amber-950/40 border border-amber-500/40 text-xs text-amber-200 space-y-2">
+            <div class="font-bold text-amber-300 flex items-center gap-1.5">
+              <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+              <span>CẢNH BÁO XE CHƯA KHAI BÁO LÁI XE:</span>
+            </div>
+            <p class="text-[11px] text-amber-200/90 leading-relaxed">
+              Nếu có xe chạy phát sinh cuốc trong ca mà chưa được gán thông tin nhân viên lái xe, hệ thống sẽ <strong>khóa nút Chốt Doanh Thu</strong> và yêu cầu kế toán bổ sung tài xế tại Mục 34 trước khi chốt ca.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: COMPANY ISOLATION & DIRECT PAYROLL DB CLOSING -->
+    <section class="slide flex-col justify-center max-w-5xl mx-auto space-y-6 w-full" data-notes="Một tính năng vô cùng quan trọng: Khi bấm Chốt Doanh Thu, hệ thống sẽ chốt trực tiếp lên cơ sở dữ liệu của phần mềm tính lương tài xế. Không còn tình trạng xuất file Excel rồi nhập lại. Dữ liệu chốt được phân quyền tuyệt đối: Người dùng công ty nào chỉ chốt cho công ty đó, dữ liệu lương của tài xế được tính toán ngay lập tức và chính xác tuyệt đối.">
+      <div class="space-y-2">
+        <span class="text-xs font-extrabold uppercase tracking-widest text-brand-400 flex items-center gap-1.5">
+          <i data-lucide="database" class="w-4 h-4"></i>
+          KẾT NỐI TÍNH LƯƠNG TRỰC TIẾP
+        </span>
+        <h3 class="text-3xl md:text-4xl font-extrabold text-white">Chốt Trực Tiếp Lên Database Của App Tính Lương</h3>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 text-left">
+        <!-- Phân quyền công ty -->
+        <div class="glass-card p-6 rounded-2xl border-slate-700 space-y-3">
+          <div class="flex items-center gap-2 text-white font-bold text-base">
+            <i data-lucide="building-2" class="w-5 h-5 text-brand-400"></i>
+            <h4>Phân Quyền Công Ty Nào Chốt Công Ty Đó</h4>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Hệ thống nhận diện tài khoản đăng nhập để giới hạn phạm vi chốt:
+          </p>
+          <ul class="text-xs text-slate-300 space-y-2">
+            <li class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-brand-400"></span>
+              <span><strong>Nam Thắng Rạch Giá:</strong> Quản lý và chốt các xe <code>RG</code>, <code>TH</code>, <code>KG</code>.</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-blue-400"></span>
+              <span><strong>Bảo Gia Cà Mau:</strong> Quản lý và chốt các xe <code>CM</code>.</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-purple-400"></span>
+              <span><strong>Nam Thắng Bạc Liêu:</strong> Quản lý và chốt các xe <code>BL</code>, <code>ST</code>, <code>HG</code>.</span>
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-teal-400"></span>
+              <span><strong>Nam Thắng Vĩnh Long:</strong> Quản lý và chốt các xe <code>VL</code>, <code>CT</code>.</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Chốt lên app tính lương -->
+        <div class="glass-card p-6 rounded-2xl border-brand-500/40 space-y-3 bg-gradient-to-br from-brand-950/30 to-slate-900">
+          <div class="flex items-center gap-2 text-white font-bold text-base">
+            <i data-lucide="wallet" class="w-5 h-5 text-brand-400"></i>
+            <h4>Đẩy Thẳng Dữ Liệu Vào Hệ Thống Tính Lương</h4>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Khi quản lý bấm <strong>"Chốt Doanh Thu"</strong>:
+          </p>
+          <div class="space-y-2.5 text-xs text-slate-200">
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+              <span class="font-bold text-brand-400">1. Lưu Snapshot Chốt:</span>
+              <p class="text-slate-300 mt-1">Lưu toàn bộ số liệu 34 mục, ngày chốt, người chốt vào bảng <code>lichSuChotDoanhThu</code> và <code>soLieuCuocKhachChot</code>.</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+              <span class="font-bold text-brand-400">2. Đẩy Database Tính Lương:</span>
+              <p class="text-slate-300 mt-1">Dữ liệu doanh thu thực tế, cước trừ, truy thu và tiền thực thu tài xế được ghi thẳng vào cơ sở dữ liệu của phần mềm tính lương để phòng nhân sự chi trả lương tức thì.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: VALUE & OPERATIONAL IMPACT -->
+    <section class="slide flex-col justify-center max-w-5xl mx-auto space-y-6 w-full" data-notes="Tổng kết lại giá trị thực tế: AppChecker V2.0 giúp doanh nghiệp giải quyết triệt để bài toán thất thoát cước, tính đúng từng đồng tiền phạt vượt km và giờ chờ hợp đồng; tự động hóa việc đối chiếu lộ trình app và VNPAY; và xóa bỏ hoàn toàn khâu trung gian chuyển đổi file nhờ kết nối trực tiếp với app tính lương.">
+      <div class="space-y-2">
+        <span class="text-xs font-extrabold uppercase tracking-widest text-brand-400 flex items-center gap-1.5">
+          <i data-lucide="trophy" class="w-4 h-4"></i>
+          GIÁ TRỊ THỰC TIỄN CHO DOANH NGHIỆP
+        </span>
+        <h3 class="text-3xl md:text-4xl font-extrabold text-white">Hiệu Quả Vận Hành Thực Tế Mang Lại</h3>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2 text-center">
+        <div class="glass-card p-5 rounded-2xl border-brand-500/30 space-y-2">
+          <div class="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-400 flex items-center justify-center mx-auto mb-2">
+            <i data-lucide="zap" class="w-6 h-6"></i>
+          </div>
+          <h4 class="text-sm font-bold text-white">Thao Tác 1-Click</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Không còn nhập liệu Excel thủ công, một nút bấm đồng bộ sạch sẽ mọi nguồn cước.
+          </p>
+        </div>
+
+        <div class="glass-card p-5 rounded-2xl border-brand-500/30 space-y-2">
+          <div class="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-400 flex items-center justify-center mx-auto mb-2">
+            <i data-lucide="shield-check" class="w-6 h-6"></i>
+          </div>
+          <h4 class="text-sm font-bold text-white">Thu Đủ Tiền Hợp Đồng</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Thu hồi toàn bộ tiền vượt km, giờ chờ, loại bỏ hợp đồng &lt; 20km và trùng Xanh SM.
+          </p>
+        </div>
+
+        <div class="glass-card p-5 rounded-2xl border-brand-500/30 space-y-2">
+          <div class="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-400 flex items-center justify-center mx-auto mb-2">
+            <i data-lucide="navigation" class="w-6 h-6"></i>
+          </div>
+          <h4 class="text-sm font-bold text-white">Chống Gian Lận Lộ Trình</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Dò đúng cự ly thu theo App, lệch lộ trình thu theo đồng hồ taxi, tra cứu lộ trình trực tiếp.
+          </p>
+        </div>
+
+        <div class="glass-card p-5 rounded-2xl border-brand-500/30 space-y-2">
+          <div class="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-400 flex items-center justify-center mx-auto mb-2">
+            <i data-lucide="database" class="w-6 h-6"></i>
+          </div>
+          <h4 class="text-sm font-bold text-white">Liên Thông App Lương</h4>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Dữ liệu chốt chạy thẳng vào cơ sở dữ liệu tính lương tài xế nhanh chóng và minh bạch.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: STEP-BY-STEP LIVE DEMO GUIDE -->
+    <section class="slide flex-col justify-center max-w-5xl mx-auto space-y-6 w-full" data-notes="Sau đây là quy trình 5 bước để thực hiện demo trực tiếp trên phần mềm cho Ban Lãnh Đạo xem: Bước 1: Chọn ngày ca kinh doanh (ví dụ 20/10/2026). Bước 2: Bấm Đồng Bộ Hợp Đồng để kéo 54 tour từ database NhapHopDong về ca. Bước 3: Bấm Đồng Bộ App & Khuyến Mãi để nạp cuốc xe và voucher. Bước 4: Mở tab Cuốc Xe Đồng Hồ để xem hệ thống dò cự ly, đúng lộ trình thu app, sai lộ trình thu đồng hồ. Bước 5: Xem tab Tổng Hợp Doanh Thu kiểm tra Mục 34 Đội Xe và bấm Chốt Doanh Thu lên database lương.">
+      <div class="space-y-2">
+        <span class="text-xs font-extrabold uppercase tracking-widest text-brand-400 flex items-center gap-1.5">
+          <i data-lucide="play-circle" class="w-4 h-4"></i>
+          QUY TRÌNH THỰC HIỆN LIVE DEMO
+        </span>
+        <h3 class="text-3xl md:text-4xl font-extrabold text-white">5 Bước Trình Diễn Thực Tế Trên Phần Mềm</h3>
+      </div>
+
+      <div class="space-y-3 pt-2 text-left">
+        <div class="glass-card p-3.5 rounded-xl border-slate-700 flex items-center gap-3.5 hover:border-brand-500/40 transition">
+          <span class="w-7 h-7 rounded-lg bg-brand-500 text-slate-950 font-bold flex items-center justify-center text-xs shrink-0">1</span>
+          <div>
+            <h4 class="text-xs font-bold text-white">Chọn Ca Kinh Doanh & Chi Nhánh</h4>
+            <p class="text-[11px] text-slate-300">Chọn ca ngày <code>20/10/2026</code>. Hệ thống khóa chuẩn khung giờ từ 05:00 ngày 20 đến 05:00 sáng hôm sau.</p>
+          </div>
+        </div>
+
+        <div class="glass-card p-3.5 rounded-xl border-slate-700 flex items-center gap-3.5 hover:border-brand-500/40 transition">
+          <span class="w-7 h-7 rounded-lg bg-brand-500 text-slate-950 font-bold flex items-center justify-center text-xs shrink-0">2</span>
+          <div>
+            <h4 class="text-xs font-bold text-white">Click "Đồng Bộ Hợp Đồng" (Database dangKyHopDongv2)</h4>
+            <p class="text-[11px] text-slate-300">Bấm nút xanh ở tab Hợp đồng. Hệ thống kéo 54 tour của Rạch Giá, tính toán km vượt, giờ chờ và loại bỏ tour &lt; 20km.</p>
+          </div>
+        </div>
+
+        <div class="glass-card p-3.5 rounded-xl border-slate-700 flex items-center gap-3.5 hover:border-brand-500/40 transition">
+          <span class="w-7 h-7 rounded-lg bg-brand-500 text-slate-950 font-bold flex items-center justify-center text-xs shrink-0">3</span>
+          <div>
+            <h4 class="text-xs font-bold text-white">Click "Đồng Bộ App & Khuyến Mãi" (Google Sheet)</h4>
+            <p class="text-[11px] text-slate-300">Bấm nút ở tab App Khách Hàng. Hệ thống nạp cuốc, giữ nguyên mốc thời gian ban đầu và cập nhật tiền voucher.</p>
+          </div>
+        </div>
+
+        <div class="glass-card p-3.5 rounded-xl border-slate-700 flex items-center gap-3.5 hover:border-brand-500/40 transition">
+          <span class="w-7 h-7 rounded-lg bg-brand-500 text-slate-950 font-bold flex items-center justify-center text-xs shrink-0">4</span>
+          <div>
+            <h4 class="text-xs font-bold text-white">Kiểm Tra Cuốc Xe Đồng Hồ & Tra Cứu Lộ Trình</h4>
+            <p class="text-[11px] text-slate-300">Xem kết quả dò lộ trình: Đúng cự ly thu theo App, lệch cự ly thu theo Đồng Hồ, tra cứu lộ trình trực tiếp chống gian lận.</p>
+          </div>
+        </div>
+
+        <div class="glass-card p-3.5 rounded-xl border-slate-700 flex items-center gap-3.5 hover:border-brand-500/40 transition">
+          <span class="w-7 h-7 rounded-lg bg-brand-500 text-slate-950 font-bold flex items-center justify-center text-xs shrink-0">5</span>
+          <div>
+            <h4 class="text-xs font-bold text-white">Kiểm Tra Mục 34 Đội Xe & Bấm "Chốt Doanh Thu"</h4>
+            <p class="text-[11px] text-slate-300">Xác nhận các xe đã có tài xế, bấm chốt ca để đẩy toàn bộ số liệu trực tiếp vào database phần mềm tính lương.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: CLOSING -->
+    <section class="slide flex-col justify-center items-center text-center max-w-3xl mx-auto space-y-6" data-notes="Kính thưa Ban Lãnh Đạo, Hệ thống AppChecker V2.0 đã hoàn thiện đầy đủ mọi nghiệp vụ thực tế của Tập đoàn Nam Thắng. Xin trân trọng cảm ơn sự lắng nghe và chỉ đạo của quý vị. Tôi xin phép được giải đáp các thắc mắc và tiếp thu ý kiến chỉ đạo.">
+      <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-brand-700 to-brand-500 p-1 flex items-center justify-center mx-auto shadow-xl shadow-brand-500/20">
+        <div class="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center">
+          <i data-lucide="check" class="w-8 h-8 text-brand-400"></i>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <h3 class="text-4xl md:text-5xl font-extrabold text-white">
+          SẴN SÀNG TRIỂN KHAI VẬN HÀNH
+        </h3>
+        <p class="text-base text-slate-300 max-w-lg mx-auto leading-relaxed">
+          AppChecker V2.0 - Đối soát chính xác, chống gian lận lộ trình, liên thông trực tiếp hệ thống tính lương.
+        </p>
+      </div>
+
+      <div class="pt-4 flex flex-wrap items-center justify-center gap-4">
+        <a href="http://localhost:8005" target="_blank" class="px-6 py-3 rounded-xl bg-brand-500 hover:bg-brand-600 text-slate-950 font-bold text-sm shadow-lg shadow-brand-500/20 transition flex items-center gap-2 cursor-pointer">
+          <i data-lucide="external-link" class="w-4 h-4"></i>
+          <span>Mở Ứng Dụng AppChecker Ngay</span>
+        </a>
+      </div>
+
+      <div class="pt-8 border-t border-slate-800/80 text-xs text-slate-500">
+        Phần mềm Quản lý & Đối soát Ca xe • checker-namthang • 2026
+      </div>
+    </section>
+
+  </main>
+
+  <!-- BOTTOM BAR -->
+  <footer class="h-14 px-6 border-t border-slate-900 bg-black/60 backdrop-blur-md flex items-center justify-between z-30 shrink-0">
+    <div class="text-xs text-slate-400 flex items-center gap-2">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+      <span class="font-mono">Slide <span id="currentSlideNumber" class="text-white font-bold">1</span> / 10</span>
+      <span class="text-slate-600">|</span>
+      <span id="slideTitle" class="hidden sm:inline text-slate-300 font-semibold truncate max-w-md">Giới Thiệu Hệ Thống</span>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <span class="text-[11px] text-slate-500 hidden md:inline font-mono">Dùng phím ← → để chuyển slide • F: Fullscreen • N: Lời thoại MC</span>
+    </div>
+  </footer>
+
+  <!-- FLOATING SPEAKER NOTES DRAWER -->
+  <div id="speakerNotesDrawer" class="hidden fixed bottom-16 right-6 w-96 max-w-[90vw] max-h-[380px] bg-slate-900/95 border border-brand-500/40 rounded-2xl shadow-2xl p-5 z-50 backdrop-blur-lg flex flex-col space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+      <div class="flex items-center gap-2 text-xs font-bold text-brand-400 uppercase tracking-wider">
+        <i data-lucide="mic" class="w-4 h-4"></i>
+        <span>Gợi Ý Lời Thoại Thuyết Trình (MC)</span>
+      </div>
+      <button onclick="toggleSpeakerNotes()" class="text-slate-400 hover:text-white p-1 cursor-pointer">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div id="speakerNotesContent" class="text-xs text-slate-200 leading-relaxed overflow-y-auto flex-1 font-sans">
+      <!-- Dynamic notes content -->
+    </div>
+  </div>
+
+  <script>
+    lucide.createIcons();
+
+    let currentSlide = 0;
+    const slides = document.querySelectorAll('.slide');
+    const totalSlides = slides.length;
+
+    const titles = [
+      "Giới Thiệu Hệ Thống AppChecker V2.0",
+      "Thực Trạng & Điểm Nghẽn Khi Dò Thủ Công",
+      "Click 1 Nút Đồng Bộ Nhanh Nguồn Cước",
+      "Tính Toán Chi Tiết Tiền Thực Thu Hợp Đồng",
+      "Dò Lộ Trình & Tra Cứu Chống Gian Lận",
+      "Bảng Tổng Hợp Doanh Thu Real-Time (34 Mục)",
+      "Chốt Trực Tiếp Lên Database App Tính Lương",
+      "Hiệu Quả Vận Hành Thực Tế Mang Lại",
+      "5 Bước Trình Diễn Live Demo",
+      "Kết Luận & Sẵn Sàng Triển Khai"
+    ];
+
+    function updateSlide() {
+      slides.forEach((s, idx) => {
+        s.classList.toggle('active', idx === currentSlide);
+      });
+
+      document.getElementById('slideIndicator').innerText = `${currentSlide + 1} / ${totalSlides}`;
+      document.getElementById('currentSlideNumber').innerText = currentSlide + 1;
+      document.getElementById('progressBar').style.width = `${((currentSlide + 1) / totalSlides) * 100}%`;
+      document.getElementById('slideTitle').innerText = titles[currentSlide] || '';
+
+      document.getElementById('btnPrev').disabled = currentSlide === 0;
+      document.getElementById('btnNext').disabled = currentSlide === totalSlides - 1;
+
+      const activeSlide = slides[currentSlide];
+      const notes = activeSlide ? activeSlide.getAttribute('data-notes') : '';
+      document.getElementById('speakerNotesContent').innerText = notes || 'Không có ghi chú cho slide này.';
+
+      lucide.createIcons();
+    }
+
+    function nextSlide() {
+      if (currentSlide < totalSlides - 1) {
+        currentSlide++;
+        updateSlide();
+      }
+    }
+
+    function prevSlide() {
+      if (currentSlide > 0) {
+        currentSlide--;
+        updateSlide();
+      }
+    }
+
+    function toggleSpeakerNotes() {
+      const drawer = document.getElementById('speakerNotesDrawer');
+      drawer.classList.toggle('hidden');
+    }
+
+    function toggleFullScreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        if (document.exitFullscreen) {
+          document.exitFullscreen();
+        }
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault();
+        nextSlide();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        prevSlide();
+      } else if (e.key === 'f' || e.key === 'F') {
+        toggleFullScreen();
+      } else if (e.key === 'n' || e.key === 'N') {
+        toggleSpeakerNotes();
+      }
+    });
+
+    updateSlide();
+  </script>
+</body>
+</html>

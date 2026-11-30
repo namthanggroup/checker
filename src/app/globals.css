@@ -1,0 +1,215 @@
+@import "tailwindcss";
+
+@theme {
+  /* 1. Typography System (Plus Jakarta Sans + JetBrains Mono) */
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: var(--font-jakarta), "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-secondary: var(--font-jakarta), "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* 2. Nam Thang Brand Green Palette (#8BC34A & #2E7D32) */
+  --color-brand-50: #F4F9ED;
+  --color-brand-100: #E8F5DB;
+  --color-brand-200: #D2EBB8;
+  --color-brand-300: #BCE095;
+  --color-brand-400: #A6D672;
+  --color-brand-500: #8BC34A;
+  --color-brand-600: #7CB342;
+  --color-brand-700: #689F38;
+  --color-brand-800: #2E7D32;
+  --color-brand-900: #33691E;
+  --color-brand-950: #0F1F0E;
+
+  /* 3. EV Technical Cyan Palette (#0288D1) */
+  --color-ev-50: #E0F2FE;
+  --color-ev-100: #BAE6FD;
+  --color-ev-500: #0288D1;
+  --color-ev-600: #0369A1;
+  --color-ev-700: #075985;
+
+  /* 4. Semantic Status Tokens (5-Tier Fleet Standard) */
+  --color-status-success: #16A34A;
+  --color-status-success-bg: #DCFCE7;
+  --color-status-success-border: #86EFAC;
+  --color-status-success-text: #15803D;
+
+  --color-status-warning: #D97706;
+  --color-status-warning-bg: #FEF3C7;
+  --color-status-warning-border: #FDE68A;
+  --color-status-warning-text: #B45309;
+
+  --color-status-danger: #DC2626;
+  --color-status-danger-bg: #FEE2E2;
+  --color-status-danger-border: #FECACA;
+  --color-status-danger-text: #B91C1C;
+
+  --color-status-ev: #0288D1;
+  --color-status-ev-bg: #E0F2FE;
+  --color-status-ev-border: #BAE6FD;
+  --color-status-ev-text: #0369A1;
+
+  --color-status-neutral: #64748B;
+  --color-status-neutral-bg: #F1F5F9;
+  --color-status-neutral-border: #E2E8F0;
+  --color-status-neutral-text: #475569;
+}
+
+:root {
+  --primary: #8BC34A;
+  --primary-hover: #7CB342;
+  --primary-dark: #689F38;
+  --primary-deep: #2E7D32;
+  --primary-on: #0F1F0E;
+  --primary-light: #F1F8E9;
+  --primary-tint: #DCEDC8;
+
+  --background: #F8FAFC;
+  --foreground: #0F172A;
+  --brand-primary: #8BC34A;
+  --brand-hover: #7CB342;
+  --brand-dark: #2E7D32;
+  --brand-deep: #0F1F0E;
+  --brand-light: #F1F8E9;
+  --brand-border: #C5E1A5;
+
+  --ev-primary: #0288D1;
+  --ev-bg: #E0F2FE;
+  --ev-border: #BAE6FD;
+  --ev-text: #0369A1;
+
+  --surface-canvas: #F8FAFC;
+  --surface-card: #FFFFFF;
+  --border-subtle: #E2E8F0;
+  --border-control: #CBD5E1;
+}
+
+@layer base {
+  /* Impeccable Craft Floor: Browser Surfaces Theming (Selection, Caret, Scrollbars, Tabular Numerals) */
+  ::selection {
+    background-color: #DCEDC8;
+    color: #0F1F0E;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #F8FAFC;
+    color: #0F172A;
+    font-size: 14px;
+    line-height: 1.5;
+    text-underline-offset: 3px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  input, textarea {
+    caret-color: #2E7D32;
+  }
+
+  h1, h2, h3, h4, .font-heading, .font-secondary {
+    font-family: var(--font-heading);
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  code, pre, .font-mono, .telemetry-cell {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Custom Enterprise Scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #F1F5F9;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #CBD5E1;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94A3B8;
+  }
+
+  /* Impeccable Audit A11y: Intentional reduced motion */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 80ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .font-main {
+    font-family: var(--font-sans);
+  }
+
+  .font-sub {
+    font-family: var(--font-heading);
+  }
+
+  .bg-brand-primary {
+    background-color: #8BC34A;
+    color: #0F1F0E;
+  }
+
+  .bg-brand-primary:hover {
+    background-color: #7CB342;
+  }
+
+  .text-brand-primary {
+    color: #8BC34A;
+  }
+
+  .text-brand-dark {
+    color: #2E7D32;
+  }
+
+  .border-brand-primary {
+    border-color: #8BC34A;
+  }
+
+  /* Standardized Enterprise Form Controls (bọc trong @layer components để pl-9 hoạt động chuẩn) */
+  .nt-input {
+    width: 100%;
+    min-width: 0;
+    height: 36px;
+    border-radius: 6px;
+    border: 1px solid #CBD5E1;
+    background-color: #FFFFFF;
+    padding-left: 12px;
+    padding-right: 12px;
+    font-size: 14px;
+    color: #0F172A;
+    transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .nt-input:focus {
+    outline: none;
+    border-color: #8BC34A;
+    box-shadow: 0 0 0 2px rgba(139, 195, 74, 0.25);
+  }
+
+  /* Standardized Telemetry / VIN / License Plate Cell */
+  .nt-plate-badge {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 18px;
+    background-color: #F1F5F9;
+    border: 1px solid #CBD5E1;
+    color: #0F172A;
+    padding: 2px 8px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

@@ -1,0 +1,56 @@
+prompt tạo thanh menu
+Hãy xây dựng thanh Menu điều hướng (Sidebar Navigation & Header) với GIAO DIỆN SÁNG (LIGHT THEME) 100% cực kỳ thanh lịch và sắc nét, TUYỆT ĐỐI KHÔNG DÙNG DARK MODE / NỀN ĐEN.
+
+### 1. QUY TẮC BẢNG MÀU SÁNG (BẮT BUỘC TUÂN THỦ CHÍNH XÁC):
+- Nền toàn trang (Page Background): `bg-slate-50` (xám khói rất nhạt, sạch sẽ).
+- Nền Sidebar & Header: `bg-white` (trắng tinh khôi #FFFFFF), viền ngăn cách `border-r border-slate-200`.
+- Màu chữ chính (Text Color):
+  + Tiêu đề / Tên thương hiệu: `text-slate-950 font-bold` (đen tuyền nổi bật).
+  + Chữ menu thông thường: `text-slate-700 font-medium` (xám đậm dễ đọc).
+  + Chữ nhóm / Chữ phụ / Subtitle: `text-slate-500 text-[11px]` (xám trung tính).
+- Trạng thái Đang chọn (ACTIVE ITEM):
+  + Nền: `bg-[#8BC34A]` (Màu xanh bơ / Light Green chuẩn thương hiệu, hoặc màu [ĐIỀN_MÀU_CHỦ_ĐẠO_Ở_ĐÂY]).
+  + Chữ & Icon: `text-slate-950 font-semibold` (đen đậm rõ nét trên nền xanh sáng), bo góc `rounded-lg shadow-xs`.
+- Trạng thái Rê chuột (HOVER ITEM):
+  + Nền: `hover:bg-[#F1F8E9]` (xanh cốm nhạt pastel dịu mắt), chữ: `hover:text-slate-950`.
+- Badge đếm số lượng (Ví dụ: thông báo, phiếu chờ duyệt):
+  + Nền đỏ tròn nổi bật: `bg-red-600 text-white text-[10px] font-bold rounded-full min-w-5 h-5 px-1.5 flex items-center justify-center`.
+
+---
+
+### 2. CẤU TRÚC SIDEBAR (DESKTOP):
+- Kích thước: Cố định bên trái `w-64`, chiều cao full màn hình `sticky top-0 h-screen flex flex-col`.
+- Header Sidebar (Chiều cao `h-16`, `border-b border-slate-200`):
+  + Logo công ty/app + Tên ứng dụng "[TÊN_APP]" (`font-bold text-slate-950 text-sm`) + Subtitle "[MÔ_TẢ_NGẮN]" (`text-[11px] text-slate-500`).
+- Body Danh mục:
+  + Tiêu đề phân nhóm viết hoa: "[DANH MỤC CHÍNH]" (`text-[11px] font-semibold text-slate-500 uppercase tracking-wider px-3 pb-2`).
+  + Danh sách các mục: Icon SVG (kích thước 16x16 / 20x20) + Tên mục (`text-xs` hoặc `text-sm`) + Badge số lượng bên phải (nếu có).
+  + Hỗ trợ các mục dạng đường link hoặc menu đa cấp.
+- Footer Sidebar:
+  + Mục "Hồ sơ & Cài đặt" + Dòng bản quyền: `Bản quyền © [NĂM] [TÊN_CÔNG_TY]`.
+
+---
+
+### 3. CẤU TRÚC HEADER TRÊN CÙNG (TOPBAR):
+- Nền trắng `bg-white h-14 sm:h-16 border-b border-slate-200 px-4 flex items-center justify-between sticky top-0 z-30`.
+- Bên trái: Nút Hamburger (chỉ hiện trên mobile `lg:hidden`) + Tiêu đề trang / Tên hệ thống (`text-slate-800 font-bold`).
+- Bên phải:
+  + Badge trạng thái kết nối server (ví dụ: Chấm xanh lá `bg-emerald-500` + "Trạng thái server: Tốt" trên nền `bg-emerald-50 text-emerald-700 text-xs px-2.5 py-1 rounded-full border border-emerald-200`).
+
+
+
++ Nút chuông thông báo, menu tài khoản người dùng, nút đăng xuất.
+
+---
+
+### 4. MOBILE RESPONSIVE (DRAWER NAVIGATION):
+- Trên màn hình nhỏ (`lg:hidden`), ẩn Sidebar cố định.
+- Khi bấm Hamburger: Hiển thị Drawer trượt từ bên trái ra (`fixed inset-y-0 left-0 w-72 bg-white z-50 shadow-xl`), nền mờ phía sau `bg-slate-900/60 backdrop-blur-sm`.
+- Tự động đóng Drawer khi click ra ngoài, bấm nút X, hoặc khi bấm chọn vào 1 mục menu.
+
+---
+
+### 5. DỮ LIỆU ĐẦU VÀO MẪU:
+hãy thiết kế phù hợp với các danh mục hiện tại có trong database
+
+Hãy viết code React / Next.js hoàn chỉnh với TypeScript và Tailwind CSS, tách component sạch sẽ, không dùng placeholder.
