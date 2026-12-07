@@ -160,6 +160,7 @@ export async function POST(request: NextRequest) {
           DELETE FROM [checker-namthang].[dbo].[duLieuHopDongTour]
           WHERE caDoiSoat = @caClean
             AND ISNULL(isQua5h, 0) = 0
+            AND ISNULL(isHuy, 0) = 0
             AND (
               loaiXuLy LIKE N'%Hủy%'
               OR loaiXuLy LIKE N'%Huỷ%'
@@ -226,10 +227,11 @@ export async function POST(request: NextRequest) {
                  h.chieuDi, h.loaiHopDong, h.diemDon, h.diemTra, h.soCho, h.khachDoiTuong, h.loaiXuLy,
                  h.ghiChu, h.ghiChuSuaHopDong, h.tienKhuyenMai, h.isGianLan, h.lyDoHuyKhuyenMai,
                  h.nguoiSuaKhuyenMai, h.thoiGianSuaKhuyenMai, h.daDoDuoc, h.cuocDongHoId, h.isQua5h,
+                 ISNULL(h.isHuy, 0) AS isHuy, h.lyDoHuy,
                  h.caDoiSoat, h.ngayGoc
           FROM [checker-namthang].[dbo].[duLieuHopDongTour] h WITH (NOLOCK)
           INNER JOIN OPENJSON(@idsJson) j ON h.maHopDong = j.[value]
-          ORDER BY ISNULL(h.isQua5h, 0) DESC, h.id ASC
+          ORDER BY ISNULL(h.isQua5h, 0) DESC, ISNULL(h.isHuy, 0) DESC, h.id ASC
         `);
       for (const row of existingRes.recordset) {
         if (row.maHopDong) {
@@ -241,11 +243,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Không chèn trùng lại các hợp đồng đã được chuyển qua 5h sáng (isQua5h = 1)
+    // Không chèn trùng hoặc ghi đè các hợp đồng đã được chuyển qua 5h sáng (isQua5h = 1) hoặc đã hủy tay (isHuy = 1)
     const contractsCandidate = contracts.filter((c) => {
       const maHd = String(c.id || '').trim();
       const ex = existingHdMap.get(maHd);
-      return !(ex && ex.isQua5h);
+      return !(ex && (ex.isQua5h || ex.isHuy));
     });
 
     const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -335,7 +337,8 @@ export async function POST(request: NextRequest) {
         DELETE h
         FROM [checker-namthang].[dbo].[duLieuHopDongTour] h
         INNER JOIN OPENJSON(@changedIdsJson) j ON h.maHopDong = j.[value]
-        WHERE ISNULL(h.isQua5h, 0) = 0;
+        WHERE ISNULL(h.isQua5h, 0) = 0
+          AND ISNULL(h.isHuy, 0) = 0;
 
         INSERT INTO [checker-namthang].[dbo].[duLieuHopDongTour] (
           maHopDong, thoiGianBatDau, thoiGianKetThuc, bienKiemSoat, soTai, maNhanVien, hoTen,

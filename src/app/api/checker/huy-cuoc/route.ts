@@ -3,6 +3,7 @@ import { getDbPool } from '@/lib/db';
 import { getAuthenticatedUser } from '@/lib/auth';
 import sql from 'mssql';
 import { invalidateShiftWorksCache } from '@/lib/phieuCheckerCache';
+import { invalidateCheckerCache } from '@/lib/checkerCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest) {
     const isCancel = action === 'cancel';
     const trimmedLyDo = lyDoHuy ? String(lyDoHuy).trim() : '';
 
-    if (isCancel && !trimmedLyDo) {
+    if (isCancel && (!trimmedLyDo || trimmedLyDo === 'Người dùng thao tác hủy trên popup')) {
       return NextResponse.json(
         { success: false, error: 'Bắt buộc phải nhập lý do/ghi chú khi hủy!' },
         { status: 400 }
@@ -116,40 +117,68 @@ export async function POST(request: NextRequest) {
           );
         `);
 
-        // 2. Set isHuy = 1 on duLieuHopDongTour
+        // 2. Set isHuy = 1, lưu lyDoHuy và ghi trực tiếp vào cột ghiChu để hiển thị trên tab Hợp Đồng
         const req2 = pool.request();
         targetIds.forEach((item, i) => req2.input(`id_${i}`, sql.NVarChar, String(item)));
-        req2.input('lyDoHuy', sql.NVarChar, trimmedLyDo);
+        req2.input('lyDoHuy', sql.NVarChar(500), trimmedLyDo);
         await req2.query(`
-          UPDATE [checker-namthang].[dbo].[duLieuHopDongTour]
-          SET isHuy = 1,
-              lyDoHuy = @lyDoHuy,
-              daDoDuoc = 0,
-              cuocDongHoId = NULL,
-              ghiChu = NULLIF(LTRIM(RTRIM(
-                REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
-                  ISNULL(ghiChu, N''),
-                  N'; Huỷ do trùng cuốc xanh SM', N''),
-                  N'Huỷ do trùng cuốc xanh SM', N''),
-                  N'; Huỷ do trùng cuốc VNPAY', N''),
-                  N'Huỷ do trùng cuốc VNPAY', N''),
-                  N'; Hủy do không đủ 20km', N''),
-                  N'Hủy do không đủ 20km', N'')
-              )), N'')
-          WHERE CAST(id AS NVARCHAR(100)) IN (${idParams}) 
-             OR maHopDong IN (${idParams});
+          UPDATE h
+          SET h.isHuy = 1,
+              h.lyDoHuy = @lyDoHuy,
+              h.daDoDuoc = 0,
+              h.cuocDongHoId = NULL,
+              h.ghiChu = CASE
+                WHEN cleanNote.baseNote IS NULL OR cleanNote.baseNote = N'' THEN @lyDoHuy
+                WHEN CHARINDEX(@lyDoHuy, cleanNote.baseNote) > 0 THEN cleanNote.baseNote
+                ELSE LEFT(cleanNote.baseNote + N'; ' + @lyDoHuy, 500)
+              END
+          FROM [checker-namthang].[dbo].[duLieuHopDongTour] h
+          CROSS APPLY (
+            SELECT NULLIF(LTRIM(RTRIM(
+              REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(
+                CASE
+                  WHEN NULLIF(LTRIM(RTRIM(ISNULL(h.lyDoHuy, N''))), N'') IS NOT NULL THEN
+                    REPLACE(
+                      REPLACE(ISNULL(h.ghiChu, N''), N'; ' + LTRIM(RTRIM(h.lyDoHuy)), N''),
+                      LTRIM(RTRIM(h.lyDoHuy)),
+                      N''
+                    )
+                  ELSE ISNULL(h.ghiChu, N'')
+                END,
+                N'; Huỷ do trùng cuốc xanh SM', N''),
+                N'Huỷ do trùng cuốc xanh SM', N''),
+                N'; Huỷ do trùng cuốc VNPAY', N''),
+                N'Huỷ do trùng cuốc VNPAY', N''),
+                N'; Hủy do không đủ 20km', N''),
+                N'Hủy do không đủ 20km', N'')
+            )), N'') AS baseNote
+          ) cleanNote
+          WHERE CAST(h.id AS NVARCHAR(100)) IN (${idParams}) 
+             OR h.maHopDong IN (${idParams});
         `);
       } else {
-        // Restore
+        // Restore: gỡ cờ hủy và gỡ phần ghi chú hủy khỏi ghiChu (giữ nguyên ghi chú gốc nếu có)
         const req = pool.request();
         targetIds.forEach((item, i) => req.input(`id_${i}`, sql.NVarChar, String(item)));
         const idParams = targetIds.map((_, i) => `@id_${i}`).join(',');
         await req.query(`
-          UPDATE [checker-namthang].[dbo].[duLieuHopDongTour]
-          SET isHuy = 0,
-              lyDoHuy = NULL
-          WHERE CAST(id AS NVARCHAR(100)) IN (${idParams}) 
-             OR maHopDong IN (${idParams});
+          UPDATE h
+          SET h.isHuy = 0,
+              h.lyDoHuy = NULL,
+              h.ghiChu = NULLIF(LTRIM(RTRIM(
+                CASE
+                  WHEN NULLIF(LTRIM(RTRIM(ISNULL(h.lyDoHuy, N''))), N'') IS NOT NULL THEN
+                    REPLACE(
+                      REPLACE(ISNULL(h.ghiChu, N''), N'; ' + LTRIM(RTRIM(h.lyDoHuy)), N''),
+                      LTRIM(RTRIM(h.lyDoHuy)),
+                      N''
+                    )
+                  ELSE ISNULL(h.ghiChu, N'')
+                END
+              )), N'')
+          FROM [checker-namthang].[dbo].[duLieuHopDongTour] h
+          WHERE CAST(h.id AS NVARCHAR(100)) IN (${idParams}) 
+             OR h.maHopDong IN (${idParams});
         `);
       }
     } else if (tab === 'cuoc-xe-xanh-sm') {
@@ -365,7 +394,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Tab không hỗ trợ hủy' }, { status: 400 });
     }
 
-    // Tự động xóa cache của Phiếu Checker để khi chuyển tab không bị dữ liệu cũ
+    // Tự động xóa cache của Checker & Phiếu Checker để khi chuyển tab / tải lại không bị dữ liệu cũ
+    invalidateCheckerCache();
     invalidateShiftWorksCache();
 
     return NextResponse.json({

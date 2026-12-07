@@ -6211,6 +6211,19 @@ export default function ViewChecker({
             tienTruyThuChenhLechVal = truyThuLxNhapVal;
           }
 
+          const baseGhiChuExport = String(r.ghiChu || '').trim();
+          const rawLyDoHuyExport = isHuyDon ? String(r.lyDoHuy || '').trim() : '';
+          const cleanLyDoHuyExport =
+            rawLyDoHuyExport && rawLyDoHuyExport !== 'Người dùng thao tác hủy trên popup'
+              ? rawLyDoHuyExport
+              : '';
+          const ghiChuExportDisplay =
+            cleanLyDoHuyExport && !baseGhiChuExport.toLowerCase().includes(cleanLyDoHuyExport.toLowerCase())
+              ? baseGhiChuExport
+                ? `${baseGhiChuExport}; ${cleanLyDoHuyExport}`
+                : cleanLyDoHuyExport
+              : baseGhiChuExport;
+
           return [
             r.maHopDong || r.id || '',
             trangThaiDo,
@@ -6222,7 +6235,7 @@ export default function ViewChecker({
             r.soCho || r.so_cho || '',
             r.chieuDi || r.chieu_di || '',
             r.loaiHopDong || r.loai_hopdong || 'Hợp đồng thường',
-            r.ghiChu || '',
+            ghiChuExportDisplay,
             r.diemDon || '',
             !isResetThamChieu ? (r.diemDonThucTe || '') : '',
             r.diemTra || '',
@@ -12176,22 +12189,65 @@ export default function ViewChecker({
                       </td>
 
                       {/* 8. Ghi Chú */}
-                      <td
-                        onClick={() => handleOpenEditHopDongModal(r)}
-                        className="py-2 px-3 whitespace-nowrap text-slate-700 text-[11px] cursor-pointer hover:bg-indigo-50/40 transition group"
-                        title={r.ghiChu ? `${r.ghiChu}\n(Bấm để sửa thông tin hợp đồng & ghi chú)` : 'Bấm để sửa thông tin hợp đồng & nhập ghi chú'}
-                      >
-                        <div className="inline-flex items-center gap-1">
-                          {r.ghiChu ? (
-                            <span className="font-medium text-slate-800 group-hover:text-indigo-800">
-                              {r.ghiChu}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400 italic group-hover:text-indigo-600">—</span>
-                          )}
-                          <Edit3 size={10} className="text-slate-300 group-hover:text-indigo-600 opacity-0 group-hover:opacity-100 transition shrink-0" />
-                        </div>
-                      </td>
+                      {(() => {
+                        const baseNote = String(r.ghiChu || '').trim();
+                        const rawCancelNote = r.isHuy ? String(r.lyDoHuy || '').trim() : '';
+                        const cleanCancelNote =
+                          rawCancelNote && rawCancelNote !== 'Người dùng thao tác hủy trên popup'
+                            ? rawCancelNote
+                            : '';
+                        const displayGhiChu =
+                          cleanCancelNote && !baseNote.toLowerCase().includes(cleanCancelNote.toLowerCase())
+                            ? baseNote
+                              ? `${baseNote}; ${cleanCancelNote}`
+                              : cleanCancelNote
+                            : baseNote;
+
+                        return (
+                          <td
+                            onClick={() => {
+                              if (r.isHuy) {
+                                setHuyCuocModal({
+                                  isOpen: true,
+                                  tab: 'hop-dong-tour',
+                                  ids: [r.id],
+                                  lyDoHuy: cleanCancelNote,
+                                  itemCount: 1,
+                                  titleName: 'Hợp Đồng',
+                                  errorMsg: '',
+                                });
+                              } else {
+                                handleOpenEditHopDongModal(r);
+                              }
+                            }}
+                            className="py-2 px-3 whitespace-nowrap text-slate-700 text-[11px] cursor-pointer hover:bg-indigo-50/40 transition group"
+                            title={
+                              r.isHuy
+                                ? displayGhiChu
+                                  ? `${displayGhiChu}\n(Bấm để cập nhật ghi chú hủy hợp đồng)`
+                                  : 'Bấm để bổ sung ghi chú hủy hợp đồng'
+                                : displayGhiChu
+                                ? `${displayGhiChu}\n(Bấm để sửa thông tin hợp đồng & ghi chú)`
+                                : 'Bấm để sửa thông tin hợp đồng & nhập ghi chú'
+                            }
+                          >
+                            <div className="inline-flex items-center gap-1">
+                              {displayGhiChu ? (
+                                <span
+                                  className={`font-medium group-hover:text-indigo-800 ${
+                                    r.isHuy ? 'text-rose-800 font-semibold' : 'text-slate-800'
+                                  }`}
+                                >
+                                  {displayGhiChu}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 italic group-hover:text-indigo-600">—</span>
+                              )}
+                              <Edit3 size={10} className="text-slate-300 group-hover:text-indigo-600 opacity-0 group-hover:opacity-100 transition shrink-0" />
+                            </div>
+                          </td>
+                        );
+                      })()}
 
                       {/* 9. Điểm Đón (trên hợp đồng và thực tế) */}
                       <td className="py-2 px-3 text-[11px] whitespace-nowrap" title={`Hợp đồng: ${r.diemDon || '—'}\nThực tế: ${!isResetThamChieu && r.daDoDuoc ? (r.diemDonThucTe || '—') : '—'}`}>
@@ -19903,7 +19959,9 @@ export default function ViewChecker({
                     Xác Nhận Hủy {huyCuocModal.titleName}
                   </h3>
                   <div className="text-[11px] text-white/85">
-                    Hủy {huyCuocModal.itemCount} mục đã chọn (doanh thu về 0, ghi chú lưu vào Mục 12. GHI CHÚ)
+                    {huyCuocModal.tab === 'hop-dong-tour'
+                      ? `Hủy ${huyCuocModal.itemCount} hợp đồng đã chọn (doanh thu về 0, hiển thị tại cột GHI CHÚ & Mục 12)`
+                      : `Hủy ${huyCuocModal.itemCount} mục đã chọn (doanh thu về 0, ghi chú lưu vào Mục 12. GHI CHÚ)`}
                   </div>
                 </div>
               </div>
@@ -19927,7 +19985,16 @@ export default function ViewChecker({
                   • Khi hủy, hệ thống sẽ tự động gỡ bỏ liên kết với cuốc đồng hồ và đưa doanh thu về 0 đ.
                 </p>
                 <p className="text-[11px] text-rose-900 leading-relaxed">
-                  • <strong>Bắt buộc phải nhập lý do/ghi chú hủy</strong>. Ghi chú này sẽ tự động xuất hiện tại <strong>Mục 12. GHI CHÚ</strong> trong bảng <strong>Tổng Hợp DT</strong> theo xe và lái xe tương ứng.
+                  • <strong>Bắt buộc phải nhập lý do/ghi chú hủy</strong>.{' '}
+                  {huyCuocModal.tab === 'hop-dong-tour' ? (
+                    <>
+                      Ghi chú này sẽ hiển thị trực tiếp tại <strong>cột GHI CHÚ</strong> trong tab <strong>Hợp Đồng</strong> và tại <strong>Mục 12. GHI CHÚ</strong> trong bảng <strong>Tổng Hợp DT</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Ghi chú này sẽ tự động xuất hiện tại <strong>Mục 12. GHI CHÚ</strong> trong bảng <strong>Tổng Hợp DT</strong> theo xe và lái xe tương ứng.
+                    </>
+                  )}
                 </p>
               </div>
 
