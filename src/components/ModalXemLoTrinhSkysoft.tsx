@@ -92,29 +92,40 @@ function getDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: numbe
   return R * c;
 }
 
-// Chuyển chuỗi thời gian thành timestamp epoch (ms)
+// Chuyển chuỗi thời gian thành timestamp epoch (ms) chuẩn múi giờ Việt Nam (+07:00)
 function parsePointTimestamp(tStr?: string | null): number {
   if (!tStr) return 0;
   try {
     const s = String(tStr).trim();
-    if (s.includes('T')) {
-      const dt = new Date(s);
-      if (!isNaN(dt.getTime())) return dt.getTime();
+    // 1. Chuỗi YYYY-MM-DD[T ]HH:mm:ss(.SSS) KHÔNG kèm Z hoặc offset -> hiểu là giờ Việt Nam (+07:00)
+    const plainIso = s.match(
+      /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?$/
+    );
+    if (plainIso) {
+      const y = parseInt(plainIso[1], 10);
+      const m = parseInt(plainIso[2], 10);
+      const day = parseInt(plainIso[3], 10);
+      const h = parseInt(plainIso[4], 10);
+      const min = parseInt(plainIso[5], 10);
+      const sec = plainIso[6] ? parseInt(plainIso[6], 10) : 0;
+      return Date.UTC(y, m - 1, day, h, min, sec) - 7 * 3600 * 1000;
     }
-    const parts = s.split(' ');
-    if (parts.length === 2) {
-      const [d, t] = parts;
-      if (d.includes('-')) {
-        const [y, m, day] = d.split('-').map(Number);
-        const [h, min, sec] = t.split(':').map(Number);
-        return new Date(y, m - 1, day, h, min, sec || 0).getTime();
-      }
-      if (d.includes('/')) {
-        const [day, m, y] = d.split('/').map(Number);
-        const [h, min, sec] = t.split(':').map(Number);
-        return new Date(y, m - 1, day, h, min, sec || 0).getTime();
-      }
+
+    // 2. Chuỗi DD/MM/YYYY HH:mm:ss -> hiểu là giờ Việt Nam (+07:00)
+    const vnMatch = s.match(
+      /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/
+    );
+    if (vnMatch) {
+      const day = parseInt(vnMatch[1], 10);
+      const m = parseInt(vnMatch[2], 10);
+      const y = parseInt(vnMatch[3], 10);
+      const h = vnMatch[4] ? parseInt(vnMatch[4], 10) : 0;
+      const min = vnMatch[5] ? parseInt(vnMatch[5], 10) : 0;
+      const sec = vnMatch[6] ? parseInt(vnMatch[6], 10) : 0;
+      return Date.UTC(y, m - 1, day, h, min, sec) - 7 * 3600 * 1000;
     }
+
+    // 3. Chuỗi có sẵn Z hoặc timezone offset (+0700, +07:00...)
     const parsed = new Date(s);
     return isNaN(parsed.getTime()) ? 0 : parsed.getTime();
   } catch {
@@ -122,18 +133,29 @@ function parsePointTimestamp(tStr?: string | null): number {
   }
 }
 
-// Chuyển đổi mốc thời gian thành định dạng Skysoft YYYY-MM-DDTHH:mm:ss+0700 (giữ nguyên giờ VN, không bị trừ 7 tiếng)
+// Chuyển đổi mốc thời gian thành định dạng Skysoft YYYY-MM-DDTHH:mm:ss+0700 (chuẩn giờ VN +07:00)
 function formatToSkysoftTime(timeInput: any): string {
   if (!timeInput) return '';
-  const s = String(timeInput).trim();
   const pad = (n: number) => n.toString().padStart(2, '0');
 
+  if (typeof timeInput === 'number') {
+    const vnDt = new Date(timeInput + 7 * 3600 * 1000);
+    if (!isNaN(vnDt.getTime())) {
+      return `${vnDt.getUTCFullYear()}-${pad(vnDt.getUTCMonth() + 1)}-${pad(vnDt.getUTCDate())}T${pad(
+        vnDt.getUTCHours()
+      )}:${pad(vnDt.getUTCMinutes())}:${pad(vnDt.getUTCSeconds())}+0700`;
+    }
+    return '';
+  }
+
+  const s = String(timeInput).trim();
+
   // Đã chuẩn Skysoft format
-  if (s.includes('+0700')) return s;
-  if (s.includes('+07:00')) return s.replace('+07:00', '+0700');
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+0700$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+07:00$/.test(s)) return s.replace('+07:00', '+0700');
 
   // Nếu là dạng DD/MM/YYYY HH:mm:ss
-  const vnMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  const vnMatch = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/);
   if (vnMatch) {
     const day = parseInt(vnMatch[1], 10);
     const month = parseInt(vnMatch[2], 10);
@@ -144,27 +166,27 @@ function formatToSkysoftTime(timeInput: any): string {
     return `${year}-${pad(month)}-${pad(day)}T${pad(hour)}:${pad(minute)}:${pad(second)}+0700`;
   }
 
-  // Nếu là chuỗi ISO datetime từ DB (VD: 2026-10-05T12:26:29.000Z hoặc 2026-10-05 12:26:29)
-  const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/);
-  if (isoMatch) {
-    const year = parseInt(isoMatch[1], 10);
-    const month = parseInt(isoMatch[2], 10);
-    const day = parseInt(isoMatch[3], 10);
-    const hour = parseInt(isoMatch[4], 10);
-    const minute = parseInt(isoMatch[5], 10);
-    const second = isoMatch[6] ? parseInt(isoMatch[6], 10) : 0;
+  // Nếu là chuỗi datetime KHÔNG có Z / KHÔNG có timezone offset (VD: 2026-12-08 18:13:41)
+  const plainIsoMatch = s.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?$/
+  );
+  if (plainIsoMatch) {
+    const year = parseInt(plainIsoMatch[1], 10);
+    const month = parseInt(plainIsoMatch[2], 10);
+    const day = parseInt(plainIsoMatch[3], 10);
+    const hour = parseInt(plainIsoMatch[4], 10);
+    const minute = parseInt(plainIsoMatch[5], 10);
+    const second = plainIsoMatch[6] ? parseInt(plainIsoMatch[6], 10) : 0;
     return `${year}-${pad(month)}-${pad(day)}T${pad(hour)}:${pad(minute)}:${pad(second)}+0700`;
   }
 
-  const dt = new Date(timeInput);
+  // Chuỗi ISO có Z hoặc timezone offset (VD: 2026-12-08T11:13:41.000Z từ API) -> quy đổi chuẩn sang UTC+7
+  const dt = new Date(s);
   if (!isNaN(dt.getTime())) {
-    const year = dt.getFullYear();
-    const month = dt.getMonth() + 1;
-    const day = dt.getDate();
-    const hour = dt.getHours();
-    const minute = dt.getMinutes();
-    const second = dt.getSeconds();
-    return `${year}-${pad(month)}-${pad(day)}T${pad(hour)}:${pad(minute)}:${pad(second)}+0700`;
+    const vnDt = new Date(dt.getTime() + 7 * 3600 * 1000);
+    return `${vnDt.getUTCFullYear()}-${pad(vnDt.getUTCMonth() + 1)}-${pad(vnDt.getUTCDate())}T${pad(
+      vnDt.getUTCHours()
+    )}:${pad(vnDt.getUTCMinutes())}:${pad(vnDt.getUTCSeconds())}+0700`;
   }
 
   return s;
@@ -201,14 +223,17 @@ export default function ModalXemLoTrinhSkysoft({
   const carMarkerRef = useRef<any>(null);
   const tableRowsRef = useRef<(HTMLTableRowElement | null)[]>([]);
 
-  // Đặt viewMode ban đầu theo prop khi mở
+  // Đặt viewMode & timeScope ban đầu theo prop khi mở hợp đồng mới
   useEffect(() => {
-    if (isOpen && contract?.modeXem) {
-      setViewMode(contract.modeXem);
-    } else {
-      setViewMode('ALL');
+    if (isOpen) {
+      setTimeScope('TOAN_BO');
+      if (contract?.modeXem) {
+        setViewMode(contract.modeXem);
+      } else {
+        setViewMode('ALL');
+      }
     }
-  }, [isOpen, contract?.modeXem]);
+  }, [isOpen, contract?.id, contract?.modeXem]);
 
   // Copy helper
   const handleCopy = (text: string, fieldName: string) => {
@@ -301,34 +326,40 @@ export default function ModalXemLoTrinhSkysoft({
       const tTtEnd = parsePointTimestamp(contract.thoiGianKetThucThucTe);
 
       if (timeScope === 'HOP_DONG') {
-        // Chỉ lấy theo toàn bộ thời gian hợp đồng (từ giờ hợp đồng bắt đầu đến kết thúc)
-        tuNgay = formatToSkysoftTime(contract.thoiGianBatDau || contract.thoiGianBatDauThucTe);
+        // Chỉ lấy theo toàn bộ thời gian hợp đồng (từ giờ hợp đồng bắt đầu đến kết thúc giả định +2h)
+        tuNgay = formatToSkysoftTime(tHdStart || tTtStart || contract.thoiGianBatDau || contract.thoiGianBatDauThucTe);
         let endMs = tHdEnd;
         if (!endMs || endMs <= tHdStart) {
-          endMs = (tTtEnd && tTtEnd > tHdStart) ? tTtEnd : (tHdStart + 3 * 3600 * 1000);
+          endMs = tTtEnd && tTtEnd > tHdStart ? tTtEnd : tHdStart + 2 * 3600 * 1000;
         }
         denNgay = formatToSkysoftTime(endMs);
       } else if (timeScope === 'THUC_TE') {
-        // Chỉ lấy theo thời gian chạy thực tế từ cuốc đồng hồ
-        tuNgay = formatToSkysoftTime(contract.thoiGianBatDauThucTe || contract.thoiGianBatDau);
-        denNgay = formatToSkysoftTime(contract.thoiGianKetThucThucTe || contract.thoiGianBatDauThucTe || contract.thoiGianBatDau);
+        // Chỉ lấy theo thời gian chạy thực tế từ cuốc đồng hồ (TT đón -> TT đến)
+        tuNgay = formatToSkysoftTime(tTtStart || tHdStart || contract.thoiGianBatDauThucTe || contract.thoiGianBatDau);
+        const endTtMs =
+          tTtEnd && tTtEnd > (tTtStart || 0)
+            ? tTtEnd
+            : (tTtStart || tHdStart) + 2 * 3600 * 1000;
+        denNgay = formatToSkysoftTime(endTtMs);
       } else {
-        // Mặc định 'TOAN_BO':
-        // Nếu có giờ đón và trả thực tế, ưu tiên dùng chính xác giờ thực tế đó
+        // Mặc định 'TOAN_BO' (HĐ + Thực tế):
+        // - Điểm bắt đầu: lấy mốc sớm hơn giữa ĐK HĐ và TT Đón (để soi cả đoạn chạy trước ĐK nếu đăng ký trễ).
+        // - Điểm kết thúc: khi đã có giờ trả khách thực tế (TT Đến), cắt ĐÚNG tại giờ trả khách thực tế (tTtEnd),
+        //   KHÔNG kéo dài sang mốc giả định +2h (tHdEnd) để tránh lấy thêm quãng đường xe chạy rỗng sau khi trả khách.
         if (tTtStart > 0 && tTtEnd > 0) {
-          const startMs = (tHdStart > 0 && tHdStart < tTtStart) ? tHdStart : tTtStart;
-          const endMs = (tHdEnd > 0 && tHdEnd > tTtEnd) ? tHdEnd : tTtEnd;
+          const startMs = tHdStart > 0 && tHdStart < tTtStart ? tHdStart : tTtStart;
+          const endMs = tHdStart > tTtEnd ? tHdStart : tTtEnd;
           tuNgay = formatToSkysoftTime(startMs);
           denNgay = formatToSkysoftTime(endMs);
         } else {
           const validStarts = [tHdStart, tTtStart].filter((t) => t > 0);
-          const minStart = validStarts.length > 0 ? Math.min(...validStarts) : (tHdStart || tTtStart);
+          const minStart = validStarts.length > 0 ? Math.min(...validStarts) : tHdStart || tTtStart;
 
-          const validEnds = [tHdEnd, tTtEnd].filter((t) => t > 0);
-          let maxEnd = validEnds.length > 0 ? Math.max(...validEnds) : 0;
+          const validEnds = [tTtEnd, tHdEnd].filter((t) => t > 0);
+          let maxEnd = tTtEnd > 0 ? tTtEnd : validEnds.length > 0 ? Math.max(...validEnds) : 0;
 
           if (!maxEnd || maxEnd <= minStart) {
-            maxEnd = minStart + 3 * 3600 * 1000;
+            maxEnd = minStart + 2 * 3600 * 1000;
           }
 
           tuNgay = formatToSkysoftTime(minStart || contract.thoiGianBatDau);
@@ -507,8 +538,22 @@ export default function ModalXemLoTrinhSkysoft({
       }
     }
 
-    // 2. MARKER ĐIỂM ĐÓN (A - Xanh lá)
-    const startPoint = points[0];
+    // 2. MARKER ĐIỂM ĐÓN (A - Xanh lá): ưu tiên neo đúng tọa độ tại thời điểm TT ĐÓN nếu có
+    const tPickupTarget = parsePointTimestamp(contract?.thoiGianBatDauThucTe);
+    let startPoint = points[0];
+    if (tPickupTarget > 0 && timeScope !== 'HOP_DONG') {
+      let bestDiff = Infinity;
+      for (const pt of points) {
+        const ptMs = parsePointTimestamp(pt.time);
+        if (ptMs > 0) {
+          const diff = Math.abs(ptMs - tPickupTarget);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            startPoint = pt;
+          }
+        }
+      }
+    }
     const startIcon = L.divIcon({
       className: 'custom-start-marker',
       html: `<div style="background-color: #10b981; color: white; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 11px; border: 2px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.4);">A</div>`,
@@ -516,7 +561,9 @@ export default function ModalXemLoTrinhSkysoft({
       iconAnchor: [13, 13],
     });
     const startMarker = L.marker([startPoint.lat, startPoint.lng], { icon: startIcon })
-      .bindPopup(`<b>Điểm Bắt Đầu (Đón khách)</b><br/>${startPoint.time}<br/>VT: ${startPoint.speed} km/h`)
+      .bindPopup(
+        `<b>Điểm Đón Khách (A)</b><br/>GPS: ${formatDateTimeWithSecondsVN(startPoint.time)}<br/>VT: ${startPoint.speed} km/h`
+      )
       .addTo(map);
     markersRef.current.push(startMarker);
 
@@ -553,9 +600,29 @@ export default function ModalXemLoTrinhSkysoft({
       bounds.extend([pDangKy.lat, pDangKy.lng]);
     }
 
-    // 4. MARKER ĐIỂM TRẢ (B - Đỏ)
+    // 4. MARKER ĐIỂM TRẢ (B - Đỏ): luôn neo đúng tọa độ tại thời điểm trả khách thực tế (TT ĐẾN) nếu có
     if (viewMode === 'ALL') {
-      const endPoint = points[points.length - 1];
+      const tDropoffTarget = parsePointTimestamp(contract?.thoiGianKetThucThucTe);
+      let endPoint = points[points.length - 1];
+      if (tDropoffTarget > 0) {
+        let lastBeforeOrAt: GPSPoint | null = null;
+        let closestPt: GPSPoint | null = null;
+        let minDiff = Infinity;
+        for (const pt of points) {
+          const ptMs = parsePointTimestamp(pt.time);
+          if (ptMs > 0) {
+            if (ptMs <= tDropoffTarget) {
+              lastBeforeOrAt = pt;
+            }
+            const diff = Math.abs(ptMs - tDropoffTarget);
+            if (diff < minDiff) {
+              minDiff = diff;
+              closestPt = pt;
+            }
+          }
+        }
+        endPoint = lastBeforeOrAt || closestPt || endPoint;
+      }
       const endIcon = L.divIcon({
         className: 'custom-end-marker',
         html: `<div style="background-color: #ef4444; color: white; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 11px; border: 2px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.4);">B</div>`,
@@ -563,7 +630,9 @@ export default function ModalXemLoTrinhSkysoft({
         iconAnchor: [13, 13],
       });
       const endMarker = L.marker([endPoint.lat, endPoint.lng], { icon: endIcon })
-        .bindPopup(`<b>Điểm Kết Thúc (Trả khách)</b><br/>${endPoint.time}<br/>VT: ${endPoint.speed} km/h`)
+        .bindPopup(
+          `<b>Điểm Trả Khách (B)</b><br/>GPS: ${formatDateTimeWithSecondsVN(endPoint.time)}<br/>VT: ${endPoint.speed} km/h`
+        )
         .addTo(map);
       markersRef.current.push(endMarker);
       bounds.extend([endPoint.lat, endPoint.lng]);
@@ -597,7 +666,7 @@ export default function ModalXemLoTrinhSkysoft({
         }
       } catch (e) {}
     }, 150);
-  }, [points, viewMode, regAnalysis, regPointInfo]);
+  }, [points, viewMode, regAnalysis, regPointInfo, contract, timeScope]);
 
   // Timer Playback
   useEffect(() => {
@@ -896,7 +965,7 @@ export default function ModalXemLoTrinhSkysoft({
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
-                title="Bao quát toàn bộ: lấy từ thời điểm sớm nhất đến muộn nhất giữa Hợp đồng và Giờ thực tế"
+                title="Lấy từ thời điểm sớm hơn giữa ĐK HĐ và TT Đón đến đúng thời điểm trả khách thực tế (TT Đến)"
               >
                 Toàn thời gian (HĐ + Thực tế)
               </button>
