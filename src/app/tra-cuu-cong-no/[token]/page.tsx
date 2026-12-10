@@ -16,6 +16,10 @@ import {
   CheckCircle2,
   MapPin,
   Receipt,
+  ChevronUp,
+  ChevronDown,
+  ArrowUpDown,
+  X,
 } from 'lucide-react';
 
 interface PartnerCompanyInfo {
@@ -62,6 +66,156 @@ function formatDateVN(dateStr: string | null | undefined): string {
   const parts = clean.split('-');
   if (parts.length !== 3) return clean;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+type SortDir = 'asc' | 'desc';
+
+interface MultiSortRule {
+  key: string;
+  dir: SortDir;
+}
+
+const viCollator = new Intl.Collator('vi', { numeric: true, sensitivity: 'base' });
+
+function comparePartnerSortValues(
+  rawA: string | number | null | undefined,
+  rawB: string | number | null | undefined,
+  dir: SortDir,
+  kind: 'text' | 'num' | 'date' = 'text'
+): number {
+  if (kind === 'num') {
+    const numA = Number(rawA ?? 0);
+    const numB = Number(rawB ?? 0);
+    const safeA = Number.isFinite(numA) ? numA : 0;
+    const safeB = Number.isFinite(numB) ? numB : 0;
+    if (safeA === safeB) return 0;
+    return dir === 'asc' ? safeA - safeB : safeB - safeA;
+  }
+
+  const strA = kind === 'date' ? String(rawA ?? '').trim().slice(0, 10) : String(rawA ?? '').trim();
+  const strB = kind === 'date' ? String(rawB ?? '').trim().slice(0, 10) : String(rawB ?? '').trim();
+
+  const emptyA = !strA || strA === '-';
+  const emptyB = !strB || strB === '-';
+  if (emptyA && emptyB) return 0;
+  if (emptyA) return 1;
+  if (emptyB) return -1;
+
+  const cmp = kind === 'date' ? strA.localeCompare(strB) : viCollator.compare(strA, strB);
+  return dir === 'asc' ? cmp : -cmp;
+}
+
+function togglePartnerSortRules(
+  prev: MultiSortRule[],
+  key: string,
+  explicitDir?: SortDir | null
+): MultiSortRule[] {
+  const idx = prev.findIndex((r) => r.key === key);
+  if (explicitDir !== undefined) {
+    if (explicitDir === null) return prev.filter((r) => r.key !== key);
+    if (idx >= 0) return prev.map((r, i) => (i === idx ? { ...r, dir: explicitDir } : r));
+    return [...prev, { key, dir: explicitDir }];
+  }
+  if (idx < 0) return [...prev, { key, dir: 'asc' }];
+  if (prev[idx].dir === 'asc') return prev.map((r, i) => (i === idx ? { ...r, dir: 'desc' } : r));
+  return prev.filter((_, i) => i !== idx);
+}
+
+const PARTNER_SORT_LABELS: Record<string, string> = {
+  ngay: 'Ngày',
+  maSoThe: 'Mã số thẻ',
+  diemDi: 'Điểm đi',
+  diemDen: 'Điểm đến',
+  soTai: 'Số tài',
+  soCho: 'Số chỗ',
+  giaHopDong: 'Giá Hợp Đồng (gồm VAT)',
+  giaChuaThue: 'Giá HĐ Trước Thuế',
+  vat: 'VAT',
+  soTienChietKhau: 'Số tiền chiết khấu',
+  tongPhaiThu: 'Tổng phải thu',
+  loaiXe: 'Loại Xe',
+  ghiChu: 'Ghi chú',
+};
+
+function DarkMultiSortTh({
+  sortKey,
+  sortRules,
+  onSort,
+  align = 'left',
+  className = '',
+  children,
+}: {
+  sortKey: string;
+  sortRules: MultiSortRule[];
+  onSort: (key: string, explicitDir?: SortDir | null) => void;
+  align?: 'left' | 'center' | 'right';
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const ruleIdx = sortRules.findIndex((r) => r.key === sortKey);
+  const activeRule = ruleIdx >= 0 ? sortRules[ruleIdx] : null;
+  const isAsc = activeRule?.dir === 'asc';
+  const isDesc = activeRule?.dir === 'desc';
+
+  const justifyCls =
+    align === 'right'
+      ? 'justify-end'
+      : align === 'center'
+      ? 'justify-center'
+      : 'justify-between';
+
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      title="Bấm để sắp xếp A → Z / Z → A (có thể chọn nhiều cột)"
+      className={`${className} cursor-pointer select-none group/sort hover:bg-slate-700/80 transition-colors ${
+        activeRule ? 'bg-slate-700/90 text-[#A5D6A7]' : ''
+      }`}
+    >
+      <div className={`flex items-center gap-1 ${justifyCls}`}>
+        <span>{children}</span>
+        <span className="inline-flex items-center gap-0.5 shrink-0">
+          {activeRule && sortRules.length > 1 && (
+            <span
+              className={`inline-flex items-center justify-center min-w-[14px] h-3.5 px-0.5 rounded-full text-[9px] font-extrabold leading-none ${
+                isAsc ? 'bg-emerald-500 text-slate-950' : 'bg-amber-400 text-slate-950'
+              }`}
+            >
+              {ruleIdx + 1}
+            </span>
+          )}
+          <span className="inline-flex flex-col items-center justify-center -space-y-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSort(sortKey, isAsc ? null : 'asc');
+              }}
+              title="Sắp xếp A → Z (Tăng dần)"
+              className={`p-0 leading-none rounded transition-colors cursor-pointer ${
+                isAsc ? 'text-emerald-400 scale-110' : 'text-slate-400 group-hover/sort:text-slate-200 hover:!text-emerald-400'
+              }`}
+            >
+              <ChevronUp size={11} strokeWidth={isAsc ? 3 : 2.2} />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSort(sortKey, isDesc ? null : 'desc');
+              }}
+              title="Sắp xếp Z → A (Giảm dần)"
+              className={`p-0 leading-none rounded transition-colors cursor-pointer ${
+                isDesc ? 'text-amber-400 scale-110' : 'text-slate-400 group-hover/sort:text-slate-200 hover:!text-amber-400'
+              }`}
+            >
+              <ChevronDown size={11} strokeWidth={isDesc ? 3 : 2.2} />
+            </button>
+          </span>
+        </span>
+      </div>
+    </th>
+  );
 }
 
 export default function TraCuuCongNoDoiTacPage() {
@@ -124,21 +278,82 @@ export default function TraCuuCongNoDoiTacPage() {
     fetchData();
   }, [fetchData]);
 
-  // Lọc nhanh trên client theo ô tìm kiếm
+  const [sortRules, setSortRules] = useState<MultiSortRule[]>([]);
+  const handleSort = useCallback((key: string, explicitDir?: SortDir | null) => {
+    setSortRules((prev) => togglePartnerSortRules(prev, key, explicitDir));
+  }, []);
+
+  // Lọc nhanh trên client theo ô tìm kiếm + sắp xếp đa cột
   const filteredItems = useMemo(() => {
     const q = searchKeyword.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (it) =>
-        (it.maSoThe || '').toLowerCase().includes(q) ||
-        (it.diemDi || '').toLowerCase().includes(q) ||
-        (it.diemDen || '').toLowerCase().includes(q) ||
-        (it.soTai || '').toLowerCase().includes(q) ||
-        (it.loaiXe || '').toLowerCase().includes(q) ||
-        (it.phanLoaiCuoc || it.ghiChu || 'Cuốc thường').toLowerCase().includes(q) ||
-        String(it.soCho || '').includes(q)
-    );
-  }, [items, searchKeyword]);
+    const base = !q
+      ? items
+      : items.filter(
+          (it) =>
+            (it.maSoThe || '').toLowerCase().includes(q) ||
+            (it.diemDi || '').toLowerCase().includes(q) ||
+            (it.diemDen || '').toLowerCase().includes(q) ||
+            (it.soTai || '').toLowerCase().includes(q) ||
+            (it.loaiXe || '').toLowerCase().includes(q) ||
+            (it.phanLoaiCuoc || it.ghiChu || 'Cuốc thường').toLowerCase().includes(q) ||
+            String(it.soCho || '').includes(q)
+        );
+    if (sortRules.length === 0) return base;
+    return [...base].sort((a, b) => {
+      for (const rule of sortRules) {
+        let cmp = 0;
+        switch (rule.key) {
+          case 'ngay':
+            cmp = comparePartnerSortValues(a.ngay, b.ngay, rule.dir, 'date');
+            break;
+          case 'maSoThe':
+            cmp = comparePartnerSortValues(a.maSoThe, b.maSoThe, rule.dir);
+            break;
+          case 'diemDi':
+            cmp = comparePartnerSortValues(a.diemDi, b.diemDi, rule.dir);
+            break;
+          case 'diemDen':
+            cmp = comparePartnerSortValues(a.diemDen, b.diemDen, rule.dir);
+            break;
+          case 'soTai':
+            cmp = comparePartnerSortValues(a.soTai, b.soTai, rule.dir);
+            break;
+          case 'soCho':
+            cmp = comparePartnerSortValues(a.soCho, b.soCho, rule.dir, 'num');
+            break;
+          case 'giaHopDong':
+            cmp = comparePartnerSortValues(a.giaHopDong, b.giaHopDong, rule.dir, 'num');
+            break;
+          case 'giaChuaThue':
+            cmp = comparePartnerSortValues(a.giaChuaThue, b.giaChuaThue, rule.dir, 'num');
+            break;
+          case 'vat':
+            cmp = comparePartnerSortValues(a.vat, b.vat, rule.dir, 'num');
+            break;
+          case 'soTienChietKhau':
+            cmp = comparePartnerSortValues(a.soTienChietKhau, b.soTienChietKhau, rule.dir, 'num');
+            break;
+          case 'tongPhaiThu':
+            cmp = comparePartnerSortValues(a.tongPhaiThu, b.tongPhaiThu, rule.dir, 'num');
+            break;
+          case 'loaiXe':
+            cmp = comparePartnerSortValues(a.loaiXe, b.loaiXe, rule.dir);
+            break;
+          case 'ghiChu':
+            cmp = comparePartnerSortValues(
+              a.phanLoaiCuoc || a.ghiChu || 'Cuốc thường',
+              b.phanLoaiCuoc || b.ghiChu || 'Cuốc thường',
+              rule.dir
+            );
+            break;
+          default:
+            break;
+        }
+        if (cmp !== 0) return cmp;
+      }
+      return 0;
+    });
+  }, [items, searchKeyword, sortRules]);
 
   // Tính tổng cộng
   const totals = useMemo(() => {
@@ -495,6 +710,52 @@ export default function TraCuuCongNoDoiTacPage() {
           </div>
         </div>
 
+        {sortRules.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50/80 border border-emerald-200 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
+                <ArrowUpDown size={13} className="text-emerald-700" />
+                <span>Đang sắp xếp ({sortRules.length} mục):</span>
+              </span>
+              {sortRules.map((r, i) => (
+                <span
+                  key={r.key}
+                  className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-white border border-emerald-300 text-slate-800 font-semibold shadow-2xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort(r.key, r.dir === 'asc' ? 'desc' : 'asc')}
+                    className="inline-flex items-center gap-1 cursor-pointer hover:text-emerald-800"
+                  >
+                    <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
+                      {i + 1}
+                    </span>
+                    <span>{PARTNER_SORT_LABELS[r.key] || r.key}</span>
+                    <span className={`font-extrabold ${r.dir === 'asc' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {r.dir === 'asc' ? 'A→Z ▲' : 'Z→A ▼'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSort(r.key, null)}
+                    className="p-0.5 rounded-full hover:bg-rose-100 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    title="Bỏ sắp xếp mục này"
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSortRules([])}
+              className="px-2.5 py-0.5 rounded-md bg-white hover:bg-rose-50 border border-slate-300 hover:border-rose-300 text-slate-700 hover:text-rose-700 font-bold cursor-pointer"
+            >
+              Bỏ sắp xếp
+            </button>
+          </div>
+        )}
+
         {/* 13-Column Table */}
         <div className="flex-1 bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden flex flex-col">
           <div className="overflow-x-auto flex-1">
@@ -502,21 +763,45 @@ export default function TraCuuCongNoDoiTacPage() {
               <thead className="bg-slate-800 text-white font-bold uppercase text-[11px] sticky top-0 z-10">
                 <tr>
                   <th className="py-2.5 px-2.5 text-center w-12">STT</th>
-                  <th className="py-2.5 px-2.5 whitespace-nowrap">Ngày</th>
-                  <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Mã số thẻ</th>
-                  <th className="py-2.5 px-2.5">Điểm đi</th>
-                  <th className="py-2.5 px-2.5">Điểm đến</th>
-                  <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Số tài</th>
-                  <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Số chỗ</th>
-                  <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Giá Hợp Đồng (gồm VAT)</th>
-                  <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Giá HĐ Trước Thuế</th>
-                  <th className="py-2.5 px-2.5 text-right whitespace-nowrap">VAT</th>
-                  <th className="py-2.5 px-2.5 text-right whitespace-nowrap">Số tiền chiết khấu</th>
-                  <th className="py-2.5 px-2.5 text-right bg-emerald-900 text-[#A5D6A7] whitespace-nowrap">
+                  <DarkMultiSortTh sortKey="ngay" sortRules={sortRules} onSort={handleSort} className="py-2.5 px-2.5 whitespace-nowrap">
+                    Ngày
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="maSoThe" sortRules={sortRules} onSort={handleSort} align="center" className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                    Mã số thẻ
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="diemDi" sortRules={sortRules} onSort={handleSort} className="py-2.5 px-2.5">
+                    Điểm đi
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="diemDen" sortRules={sortRules} onSort={handleSort} className="py-2.5 px-2.5">
+                    Điểm đến
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="soTai" sortRules={sortRules} onSort={handleSort} align="center" className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                    Số tài
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="soCho" sortRules={sortRules} onSort={handleSort} align="center" className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                    Số chỗ
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="giaHopDong" sortRules={sortRules} onSort={handleSort} align="right" className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                    Giá Hợp Đồng (gồm VAT)
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="giaChuaThue" sortRules={sortRules} onSort={handleSort} align="right" className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                    Giá HĐ Trước Thuế
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="vat" sortRules={sortRules} onSort={handleSort} align="right" className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                    VAT
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="soTienChietKhau" sortRules={sortRules} onSort={handleSort} align="right" className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                    Số tiền chiết khấu
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="tongPhaiThu" sortRules={sortRules} onSort={handleSort} align="right" className="py-2.5 px-2.5 text-right bg-emerald-900 text-[#A5D6A7] whitespace-nowrap">
                     Tổng phải thu
-                  </th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">Loại Xe</th>
-                  <th className="py-2.5 px-3 text-center whitespace-nowrap">Ghi chú</th>
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="loaiXe" sortRules={sortRules} onSort={handleSort} className="py-2.5 px-3 whitespace-nowrap">
+                    Loại Xe
+                  </DarkMultiSortTh>
+                  <DarkMultiSortTh sortKey="ghiChu" sortRules={sortRules} onSort={handleSort} align="center" className="py-2.5 px-3 text-center whitespace-nowrap">
+                    Ghi chú
+                  </DarkMultiSortTh>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">

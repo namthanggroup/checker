@@ -28,6 +28,9 @@ import {
   Copy,
   ExternalLink,
   Link2,
+  ChevronUp,
+  ChevronDown,
+  ArrowUpDown,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import XLSXStyle from 'xlsx-js-style';
@@ -156,6 +159,226 @@ function formatDateVN(dateStr: string | null | undefined): string {
   const parts = clean.split('-');
   if (parts.length !== 3) return clean;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+type SortDir = 'asc' | 'desc';
+
+interface MultiSortRule {
+  key: string;
+  dir: SortDir;
+}
+
+const viNaturalCollator = new Intl.Collator('vi', { numeric: true, sensitivity: 'base' });
+
+function compareMultiSortValues(
+  rawA: string | number | boolean | null | undefined,
+  rawB: string | number | boolean | null | undefined,
+  dir: SortDir,
+  kind: 'text' | 'num' | 'date' = 'text'
+): number {
+  if (kind === 'num') {
+    const numA = Number(rawA ?? 0);
+    const numB = Number(rawB ?? 0);
+    const safeA = Number.isFinite(numA) ? numA : 0;
+    const safeB = Number.isFinite(numB) ? numB : 0;
+    if (safeA === safeB) return 0;
+    return dir === 'asc' ? safeA - safeB : safeB - safeA;
+  }
+
+  const strA = kind === 'date' ? normalizeDateYMD(String(rawA ?? '')) : String(rawA ?? '').trim();
+  const strB = kind === 'date' ? normalizeDateYMD(String(rawB ?? '')) : String(rawB ?? '').trim();
+
+  const emptyA = !strA || strA === '-';
+  const emptyB = !strB || strB === '-';
+  if (emptyA && emptyB) return 0;
+  if (emptyA) return 1;
+  if (emptyB) return -1;
+
+  const cmp = kind === 'date' ? strA.localeCompare(strB) : viNaturalCollator.compare(strA, strB);
+  return dir === 'asc' ? cmp : -cmp;
+}
+
+function toggleMultiSortRules(
+  prev: MultiSortRule[],
+  key: string,
+  explicitDir?: SortDir | null
+): MultiSortRule[] {
+  const idx = prev.findIndex((r) => r.key === key);
+  if (explicitDir !== undefined) {
+    if (explicitDir === null) {
+      return prev.filter((r) => r.key !== key);
+    }
+    if (idx >= 0) {
+      return prev.map((r, i) => (i === idx ? { ...r, dir: explicitDir } : r));
+    }
+    return [...prev, { key, dir: explicitDir }];
+  }
+
+  if (idx < 0) {
+    return [...prev, { key, dir: 'asc' }];
+  }
+  if (prev[idx].dir === 'asc') {
+    return prev.map((r, i) => (i === idx ? { ...r, dir: 'desc' } : r));
+  }
+  return prev.filter((_, i) => i !== idx);
+}
+
+interface MultiSortThProps {
+  sortKey: string;
+  sortRules: MultiSortRule[];
+  onSort: (key: string, explicitDir?: SortDir | null) => void;
+  align?: 'left' | 'center' | 'right';
+  className?: string;
+  title?: string;
+  children: React.ReactNode;
+}
+
+function MultiSortTh({
+  sortKey,
+  sortRules,
+  onSort,
+  align = 'left',
+  className = '',
+  title,
+  children,
+}: MultiSortThProps) {
+  const ruleIdx = sortRules.findIndex((r) => r.key === sortKey);
+  const activeRule = ruleIdx >= 0 ? sortRules[ruleIdx] : null;
+  const isAsc = activeRule?.dir === 'asc';
+  const isDesc = activeRule?.dir === 'desc';
+
+  const justifyCls =
+    align === 'right'
+      ? 'justify-end'
+      : align === 'center'
+      ? 'justify-center'
+      : 'justify-between';
+
+  return (
+    <th
+      onClick={() => onSort(sortKey)}
+      title={title || 'Bấm để sắp xếp A → Z / Z → A (có thể chọn nhiều cột liên tiếp)'}
+      className={`${className} cursor-pointer select-none group/sort hover:bg-slate-200/60 transition-colors ${
+        activeRule ? 'bg-emerald-50/70 text-slate-900' : ''
+      }`}
+    >
+      <div className={`flex items-center gap-1 ${justifyCls}`}>
+        <span>{children}</span>
+        <span className="inline-flex items-center gap-0.5 shrink-0">
+          {activeRule && sortRules.length > 1 && (
+            <span
+              className={`inline-flex items-center justify-center min-w-[14px] h-3.5 px-0.5 rounded-full text-[9px] font-extrabold leading-none ${
+                isAsc ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
+              }`}
+              title={`Ưu tiên sắp xếp thứ ${ruleIdx + 1}`}
+            >
+              {ruleIdx + 1}
+            </span>
+          )}
+          <span className="inline-flex flex-col items-center justify-center -space-y-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSort(sortKey, isAsc ? null : 'asc');
+              }}
+              title="Sắp xếp A → Z (Tăng dần)"
+              className={`p-0 leading-none rounded transition-colors cursor-pointer ${
+                isAsc
+                  ? 'text-emerald-600 scale-110'
+                  : 'text-slate-400/80 group-hover/sort:text-slate-600 hover:!text-emerald-600'
+              }`}
+            >
+              <ChevronUp size={11} strokeWidth={isAsc ? 3 : 2.2} />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSort(sortKey, isDesc ? null : 'desc');
+              }}
+              title="Sắp xếp Z → A (Giảm dần)"
+              className={`p-0 leading-none rounded transition-colors cursor-pointer ${
+                isDesc
+                  ? 'text-amber-600 scale-110'
+                  : 'text-slate-400/80 group-hover/sort:text-slate-600 hover:!text-amber-600'
+              }`}
+            >
+              <ChevronDown size={11} strokeWidth={isDesc ? 3 : 2.2} />
+            </button>
+          </span>
+        </span>
+      </div>
+    </th>
+  );
+}
+
+interface MultiSortBarProps {
+  rules: MultiSortRule[];
+  labels: Record<string, string>;
+  onToggleDir: (key: string, nextDir: SortDir) => void;
+  onRemove: (key: string) => void;
+  onClearAll: () => void;
+}
+
+function MultiSortActiveBar({
+  rules,
+  labels,
+  onToggleDir,
+  onRemove,
+  onClearAll,
+}: MultiSortBarProps) {
+  if (rules.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11px] shrink-0">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
+          <ArrowUpDown size={12} className="text-emerald-700" />
+          <span>Đang sắp xếp ({rules.length} mục):</span>
+        </span>
+        {rules.map((r, i) => (
+          <span
+            key={r.key}
+            className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-white border border-emerald-300 text-slate-800 font-semibold shadow-2xs"
+          >
+            <button
+              type="button"
+              onClick={() => onToggleDir(r.key, r.dir === 'asc' ? 'desc' : 'asc')}
+              className="inline-flex items-center gap-1 cursor-pointer hover:text-emerald-800"
+              title="Bấm để đảo chiều A → Z / Z → A"
+            >
+              <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">
+                {i + 1}
+              </span>
+              <span>{labels[r.key] || r.key}</span>
+              <span
+                className={`font-extrabold ${
+                  r.dir === 'asc' ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {r.dir === 'asc' ? 'A→Z ▲' : 'Z→A ▼'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onRemove(r.key)}
+              className="p-0.5 rounded-full hover:bg-rose-100 text-slate-400 hover:text-rose-600 cursor-pointer"
+              title="Bỏ sắp xếp mục này"
+            >
+              <X size={11} />
+            </button>
+          </span>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={onClearAll}
+        className="px-2 py-0.5 rounded-md bg-white hover:bg-rose-50 border border-slate-300 hover:border-rose-300 text-slate-700 hover:text-rose-700 font-bold cursor-pointer transition"
+      >
+        Bỏ sắp xếp
+      </button>
+    </div>
+  );
 }
 
 export default function QuanLyCongNoTraSau({
@@ -981,11 +1204,93 @@ export default function QuanLyCongNoTraSau({
   };
 
   // ============================================================================
-  // LỌC TỨC THỜI TRÊN CLIENT + TOTALS & EXCEL EXPORT CHO BẢNG PHIẾU CÔNG NỢ
+  // STATE SẮP XẾP ĐA CỘT (A -> Z / Z -> A) CHO CÁC BẢNG
+  // ============================================================================
+  const [phieuSortRules, setPhieuSortRules] = useState<MultiSortRule[]>([]);
+  const [congTySortRules, setCongTySortRules] = useState<MultiSortRule[]>([]);
+  const [giaHdSortRules, setGiaHdSortRules] = useState<MultiSortRule[]>([]);
+  const [theSortRules, setTheSortRules] = useState<MultiSortRule[]>([]);
+
+  const handleSortPhieu = useCallback((key: string, explicitDir?: SortDir | null) => {
+    setPhieuSortRules((prev) => toggleMultiSortRules(prev, key, explicitDir));
+  }, []);
+  const handleSortCongTy = useCallback((key: string, explicitDir?: SortDir | null) => {
+    setCongTySortRules((prev) => toggleMultiSortRules(prev, key, explicitDir));
+  }, []);
+  const handleSortGiaHd = useCallback((key: string, explicitDir?: SortDir | null) => {
+    setGiaHdSortRules((prev) => toggleMultiSortRules(prev, key, explicitDir));
+  }, []);
+  const handleSortThe = useCallback((key: string, explicitDir?: SortDir | null) => {
+    setTheSortRules((prev) => toggleMultiSortRules(prev, key, explicitDir));
+  }, []);
+
+  const PHIEU_SORT_LABELS: Record<string, string> = useMemo(
+    () => ({
+      ngay: 'Ngày',
+      tenCongTyDoiTac: 'Công ty đối tác',
+      tenKhachSan: 'Tên khách sạn',
+      loaiThe: 'Hình thức',
+      maSoThe: 'Mã số thẻ',
+      loTrinh: 'Lộ trình',
+      coTrongHopDong: 'Trong HĐ',
+      soHieuXe: 'Số xe',
+      soCho: 'Số chỗ',
+      soTienBienLai: 'Tiền biên lai',
+      giaHopDong: 'Giá hợp đồng',
+      chenhLech: 'Chênh lệch',
+      giaChuaThue: 'Giá chưa thuế',
+      phanTramChietKhau: '% CK',
+      soTienChietKhau: 'Tiền chiết khấu',
+      tongPhaiThu: 'Tổng phải thu',
+      ghiChu: 'Ghi chú',
+    }),
+    []
+  );
+
+  const CONG_TY_SORT_LABELS: Record<string, string> = useMemo(
+    () => ({
+      tenCongTyDoiTac: 'Tên công ty đối tác',
+      tenKhachSan: 'Tên khách sạn',
+      maSoThue: 'Mã số thuế',
+      diaChi: 'Địa chỉ',
+      phanTramChietKhau: '% Chiết khấu',
+      phanTramThue: '% Thuế',
+      ghiChu: 'Ghi chú',
+    }),
+    []
+  );
+
+  const GIA_HD_SORT_LABELS: Record<string, string> = useMemo(
+    () => ({
+      tenCongTyDoiTac: 'Công ty đối tác',
+      tenKhachSan: 'Khách sạn',
+      diemDi: 'Điểm đi',
+      diemDen: 'Điểm đến',
+      gia4Cho: 'Giá 4 chỗ HĐ',
+      gia7Cho: 'Giá 7 chỗ HĐ',
+      isGiaTheoBienLai: 'Tính theo biên lai',
+      ghiChu: 'Ghi chú',
+    }),
+    []
+  );
+
+  const THE_SORT_LABELS: Record<string, string> = useMemo(
+    () => ({
+      tenCongTyDoiTac: 'Công ty đối tác',
+      tenKhachSan: 'Tên khách sạn',
+      loaiThe: 'Hình thức thẻ',
+      maThe: 'Mã QRCode / Dải thẻ giấy',
+      ghiChu: 'Ghi chú',
+    }),
+    []
+  );
+
+  // ============================================================================
+  // LỌC TỨC THỜI TRÊN CLIENT + SẮP XẾP ĐA CỘT + TOTALS & EXCEL EXPORT
   // ============================================================================
   const filteredPhieuCongNoList = useMemo(() => {
     const kw = searchKeyword.trim().toLowerCase();
-    return phieuCongNoList.filter((r) => {
+    const filtered = phieuCongNoList.filter((r) => {
       const ngayYMD = normalizeDateYMD(r.ngay);
       if (tuNgayFilter && ngayYMD && ngayYMD < tuNgayFilter) return false;
       if (denNgayFilter && ngayYMD && ngayYMD > denNgayFilter) return false;
@@ -1020,7 +1325,257 @@ export default function QuanLyCongNoTraSau({
       }
       return true;
     });
-  }, [phieuCongNoList, tuNgayFilter, denNgayFilter, filterCongTyId, filterLoaiThe, filterPhanLoaiCuoc, searchKeyword]);
+
+    if (phieuSortRules.length === 0) return filtered;
+
+    return [...filtered].sort((a, b) => {
+      for (const rule of phieuSortRules) {
+        let cmp = 0;
+        switch (rule.key) {
+          case 'ngay':
+            cmp = compareMultiSortValues(a.ngay, b.ngay, rule.dir, 'date');
+            break;
+          case 'tenCongTyDoiTac':
+            cmp = compareMultiSortValues(
+              a.tenCongTyDoiTacDisplay || a.tenCongTyDoiTac,
+              b.tenCongTyDoiTacDisplay || b.tenCongTyDoiTac,
+              rule.dir
+            );
+            break;
+          case 'tenKhachSan':
+            cmp = compareMultiSortValues(
+              a.tenKhachSanDisplay || a.tenKhachSan,
+              b.tenKhachSanDisplay || b.tenKhachSan,
+              rule.dir
+            );
+            break;
+          case 'loaiThe':
+            cmp = compareMultiSortValues(
+              a.loaiThe === 'QRCODE' ? 'QRCode' : 'Thẻ giấy',
+              b.loaiThe === 'QRCODE' ? 'QRCode' : 'Thẻ giấy',
+              rule.dir
+            );
+            break;
+          case 'maSoThe':
+            cmp = compareMultiSortValues(a.maSoThe, b.maSoThe, rule.dir);
+            break;
+          case 'loTrinh':
+            cmp = compareMultiSortValues(
+              `${a.diemDi || ''} -> ${a.diemDen || ''}`,
+              `${b.diemDi || ''} -> ${b.diemDen || ''}`,
+              rule.dir
+            );
+            break;
+          case 'coTrongHopDong':
+            cmp = compareMultiSortValues(
+              a.coTrongHopDong ? 'Có HĐ' : 'Ngoài HĐ',
+              b.coTrongHopDong ? 'Có HĐ' : 'Ngoài HĐ',
+              rule.dir
+            );
+            break;
+          case 'soHieuXe':
+            cmp = compareMultiSortValues(a.soHieuXe, b.soHieuXe, rule.dir);
+            break;
+          case 'soCho':
+            cmp = compareMultiSortValues(a.soCho, b.soCho, rule.dir, 'num');
+            break;
+          case 'soTienBienLai':
+            cmp = compareMultiSortValues(a.soTienBienLai, b.soTienBienLai, rule.dir, 'num');
+            break;
+          case 'giaHopDong':
+            cmp = compareMultiSortValues(a.giaHopDong, b.giaHopDong, rule.dir, 'num');
+            break;
+          case 'chenhLech':
+            cmp = compareMultiSortValues(a.chenhLech, b.chenhLech, rule.dir, 'num');
+            break;
+          case 'giaChuaThue':
+            cmp = compareMultiSortValues(a.giaChuaThue, b.giaChuaThue, rule.dir, 'num');
+            break;
+          case 'phanTramChietKhau':
+            cmp = compareMultiSortValues(a.phanTramChietKhau, b.phanTramChietKhau, rule.dir, 'num');
+            break;
+          case 'soTienChietKhau':
+            cmp = compareMultiSortValues(a.soTienChietKhau, b.soTienChietKhau, rule.dir, 'num');
+            break;
+          case 'tongPhaiThu':
+            cmp = compareMultiSortValues(a.tongPhaiThu, b.tongPhaiThu, rule.dir, 'num');
+            break;
+          case 'ghiChu': {
+            const gA = String(a.phanLoaiCuoc || '').trim() || 'Cuốc thường';
+            const gB = String(b.phanLoaiCuoc || '').trim() || 'Cuốc thường';
+            cmp = compareMultiSortValues(gA, gB, rule.dir);
+            break;
+          }
+          default:
+            break;
+        }
+        if (cmp !== 0) return cmp;
+      }
+      return 0;
+    });
+  }, [
+    phieuCongNoList,
+    tuNgayFilter,
+    denNgayFilter,
+    filterCongTyId,
+    filterLoaiThe,
+    filterPhanLoaiCuoc,
+    searchKeyword,
+    phieuSortRules,
+  ]);
+
+  const sortedCongTyList = useMemo(() => {
+    const filtered = congTyList.filter((c) => {
+      if (!searchCongTyTab.trim()) return true;
+      const q = searchCongTyTab.toLowerCase();
+      return (
+        c.tenCongTyDoiTac.toLowerCase().includes(q) ||
+        (c.tenKhachSan || '').toLowerCase().includes(q) ||
+        (c.maSoThue || '').toLowerCase().includes(q)
+      );
+    });
+    if (congTySortRules.length === 0) return filtered;
+    return [...filtered].sort((a, b) => {
+      for (const rule of congTySortRules) {
+        let cmp = 0;
+        switch (rule.key) {
+          case 'tenCongTyDoiTac':
+            cmp = compareMultiSortValues(a.tenCongTyDoiTac, b.tenCongTyDoiTac, rule.dir);
+            break;
+          case 'tenKhachSan':
+            cmp = compareMultiSortValues(a.tenKhachSan, b.tenKhachSan, rule.dir);
+            break;
+          case 'maSoThue':
+            cmp = compareMultiSortValues(a.maSoThue, b.maSoThue, rule.dir);
+            break;
+          case 'diaChi':
+            cmp = compareMultiSortValues(a.diaChi, b.diaChi, rule.dir);
+            break;
+          case 'phanTramChietKhau':
+            cmp = compareMultiSortValues(a.phanTramChietKhau, b.phanTramChietKhau, rule.dir, 'num');
+            break;
+          case 'phanTramThue':
+            cmp = compareMultiSortValues(a.phanTramThue, b.phanTramThue, rule.dir, 'num');
+            break;
+          case 'ghiChu':
+            cmp = compareMultiSortValues(a.ghiChu, b.ghiChu, rule.dir);
+            break;
+          default:
+            break;
+        }
+        if (cmp !== 0) return cmp;
+      }
+      return 0;
+    });
+  }, [congTyList, searchCongTyTab, congTySortRules]);
+
+  const sortedGiaHopDongList = useMemo(() => {
+    const filtered = giaHopDongList.filter((g) => {
+      if (filterGiaHdCongTyId !== 'ALL' && String(g.congTyDoiTacId) !== filterGiaHdCongTyId) {
+        return false;
+      }
+      if (!searchGiaHdTab.trim()) return true;
+      const q = searchGiaHdTab.toLowerCase().trim();
+      return (
+        (g.tenCongTyDoiTac || '').toLowerCase().includes(q) ||
+        (g.tenKhachSan || '').toLowerCase().includes(q) ||
+        (g.diemDi || '').toLowerCase().includes(q) ||
+        (g.diemDen || '').toLowerCase().includes(q)
+      );
+    });
+    if (giaHdSortRules.length === 0) return filtered;
+    return [...filtered].sort((a, b) => {
+      for (const rule of giaHdSortRules) {
+        let cmp = 0;
+        switch (rule.key) {
+          case 'tenCongTyDoiTac':
+            cmp = compareMultiSortValues(a.tenCongTyDoiTac, b.tenCongTyDoiTac, rule.dir);
+            break;
+          case 'tenKhachSan':
+            cmp = compareMultiSortValues(a.tenKhachSan, b.tenKhachSan, rule.dir);
+            break;
+          case 'diemDi':
+            cmp = compareMultiSortValues(a.diemDi, b.diemDi, rule.dir);
+            break;
+          case 'diemDen':
+            cmp = compareMultiSortValues(a.diemDen, b.diemDen, rule.dir);
+            break;
+          case 'gia4Cho':
+            cmp = compareMultiSortValues(a.isGiaTheoBienLai ? -1 : a.gia4Cho, b.isGiaTheoBienLai ? -1 : b.gia4Cho, rule.dir, 'num');
+            break;
+          case 'gia7Cho':
+            cmp = compareMultiSortValues(a.isGiaTheoBienLai ? -1 : a.gia7Cho, b.isGiaTheoBienLai ? -1 : b.gia7Cho, rule.dir, 'num');
+            break;
+          case 'isGiaTheoBienLai':
+            cmp = compareMultiSortValues(
+              a.isGiaTheoBienLai ? 'Giá theo biên lai' : 'Giá cố định HĐ',
+              b.isGiaTheoBienLai ? 'Giá theo biên lai' : 'Giá cố định HĐ',
+              rule.dir
+            );
+            break;
+          case 'ghiChu':
+            cmp = compareMultiSortValues(a.ghiChu, b.ghiChu, rule.dir);
+            break;
+          default:
+            break;
+        }
+        if (cmp !== 0) return cmp;
+      }
+      return 0;
+    });
+  }, [giaHopDongList, filterGiaHdCongTyId, searchGiaHdTab, giaHdSortRules]);
+
+  const sortedTheDoiTacList = useMemo(() => {
+    const filtered = theDoiTacList.filter((t) => {
+      if (filterTheCongTyId !== 'ALL' && String(t.congTyDoiTacId) !== filterTheCongTyId) {
+        return false;
+      }
+      if (!searchTheTab.trim()) return true;
+      const q = searchTheTab.toLowerCase().trim();
+      return (
+        (t.tenCongTyDoiTac || '').toLowerCase().includes(q) ||
+        (t.tenKhachSan || '').toLowerCase().includes(q) ||
+        (t.maSoQr || '').toLowerCase().includes(q) ||
+        String(t.tuSo || '').includes(q) ||
+        String(t.denSo || '').includes(q)
+      );
+    });
+    if (theSortRules.length === 0) return filtered;
+    return [...filtered].sort((a, b) => {
+      for (const rule of theSortRules) {
+        let cmp = 0;
+        switch (rule.key) {
+          case 'tenCongTyDoiTac':
+            cmp = compareMultiSortValues(a.tenCongTyDoiTac, b.tenCongTyDoiTac, rule.dir);
+            break;
+          case 'tenKhachSan':
+            cmp = compareMultiSortValues(a.tenKhachSan, b.tenKhachSan, rule.dir);
+            break;
+          case 'loaiThe':
+            cmp = compareMultiSortValues(
+              a.loaiThe === 'QRCODE' ? 'QRCode' : 'Mã số giấy',
+              b.loaiThe === 'QRCODE' ? 'QRCode' : 'Mã số giấy',
+              rule.dir
+            );
+            break;
+          case 'maThe':
+            cmp = compareMultiSortValues(
+              a.loaiThe === 'QRCODE' ? a.maSoQr : `${a.tuSo ?? 0}`,
+              b.loaiThe === 'QRCODE' ? b.maSoQr : `${b.tuSo ?? 0}`,
+              rule.dir
+            );
+            break;
+          case 'ghiChu':
+            cmp = compareMultiSortValues(a.ghiChu, b.ghiChu, rule.dir);
+            break;
+          default:
+            break;
+        }
+        if (cmp !== 0) return cmp;
+      }
+      return 0;
+    });
+  }, [theDoiTacList, filterTheCongTyId, searchTheTab, theSortRules]);
 
   const summaryTotals = useMemo(() => {
     return filteredPhieuCongNoList.reduce(
@@ -1370,12 +1925,15 @@ export default function QuanLyCongNoTraSau({
       const zipEntries: ZipFileEntry[] = [];
 
       for (const group of sortedGroups) {
-        const sortedItems = [...group.items].sort((a, b) => {
-          const dA = normalizeDateYMD(a.ngay);
-          const dB = normalizeDateYMD(b.ngay);
-          if (dA !== dB) return dA.localeCompare(dB);
-          return Number(a.id || 0) - Number(b.id || 0);
-        });
+        const sortedItems =
+          phieuSortRules.length > 0
+            ? [...group.items]
+            : [...group.items].sort((a, b) => {
+                const dA = normalizeDateYMD(a.ngay);
+                const dB = normalizeDateYMD(b.ngay);
+                if (dA !== dB) return dA.localeCompare(dB);
+                return Number(a.id || 0) - Number(b.id || 0);
+              });
 
         let sumGiaHopDong = 0;
         let sumGiaChuaThue = 0;
@@ -2406,29 +2964,72 @@ export default function QuanLyCongNoTraSau({
             </div>
           </div>
 
+          {/* Thanh trạng thái các mục đang sắp xếp (Tab 1) */}
+          <MultiSortActiveBar
+            rules={phieuSortRules}
+            labels={PHIEU_SORT_LABELS}
+            onToggleDir={(key, nextDir) => handleSortPhieu(key, nextDir)}
+            onRemove={(key) => handleSortPhieu(key, null)}
+            onClearAll={() => setPhieuSortRules([])}
+          />
+
           {/* Bảng Dữ Liệu Sổ Công Nợ Trả Sau */}
           <div className="flex-1 min-h-[260px] border border-slate-200 rounded-xl overflow-auto bg-white">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-100 text-slate-700 border-b border-slate-200 font-bold uppercase text-[10px]">
                 <tr>
                   <th className="py-2 px-2 text-center w-9">#</th>
-                  <th className="py-2 px-2">Ngày</th>
-                  <th className="py-2 px-2">Công ty đối tác</th>
-                  <th className="py-2 px-2">Tên khách sạn</th>
-                  <th className="py-2 px-2 text-center">Hình thức</th>
-                  <th className="py-2 px-2 text-center">Mã số thẻ</th>
-                  <th className="py-2 px-2">Lộ trình (Điểm đi → Điểm đến)</th>
-                  <th className="py-2 px-2 text-center">Trong HĐ</th>
-                  <th className="py-2 px-2 text-center">Số xe</th>
-                  <th className="py-2 px-2 text-center">Số chỗ</th>
-                  <th className="py-2 px-2 text-right">Tiền biên lai</th>
-                  <th className="py-2 px-2 text-right">Giá hợp đồng</th>
-                  <th className="py-2 px-2 text-right">Chênh lệch</th>
-                  <th className="py-2 px-2 text-right">Giá chưa thuế</th>
-                  <th className="py-2 px-2 text-center">% CK</th>
-                  <th className="py-2 px-2 text-right">Tiền chiết khấu</th>
-                  <th className="py-2 px-2 text-right bg-emerald-50 text-emerald-900">Tổng phải thu</th>
-                  <th className="py-2 px-2 text-center">Ghi chú</th>
+                  <MultiSortTh sortKey="ngay" sortRules={phieuSortRules} onSort={handleSortPhieu} className="py-2 px-2 whitespace-nowrap">
+                    Ngày
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="tenCongTyDoiTac" sortRules={phieuSortRules} onSort={handleSortPhieu} className="py-2 px-2">
+                    Công ty đối tác
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="tenKhachSan" sortRules={phieuSortRules} onSort={handleSortPhieu} className="py-2 px-2">
+                    Tên khách sạn
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="loaiThe" sortRules={phieuSortRules} onSort={handleSortPhieu} align="center" className="py-2 px-2 text-center whitespace-nowrap">
+                    Hình thức
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="maSoThe" sortRules={phieuSortRules} onSort={handleSortPhieu} align="center" className="py-2 px-2 text-center whitespace-nowrap">
+                    Mã số thẻ
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="loTrinh" sortRules={phieuSortRules} onSort={handleSortPhieu} className="py-2 px-2">
+                    Lộ trình (Điểm đi → Điểm đến)
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="coTrongHopDong" sortRules={phieuSortRules} onSort={handleSortPhieu} align="center" className="py-2 px-2 text-center whitespace-nowrap">
+                    Trong HĐ
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="soHieuXe" sortRules={phieuSortRules} onSort={handleSortPhieu} align="center" className="py-2 px-2 text-center whitespace-nowrap">
+                    Số xe
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="soCho" sortRules={phieuSortRules} onSort={handleSortPhieu} align="center" className="py-2 px-2 text-center whitespace-nowrap">
+                    Số chỗ
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="soTienBienLai" sortRules={phieuSortRules} onSort={handleSortPhieu} align="right" className="py-2 px-2 text-right whitespace-nowrap">
+                    Tiền biên lai
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="giaHopDong" sortRules={phieuSortRules} onSort={handleSortPhieu} align="right" className="py-2 px-2 text-right whitespace-nowrap">
+                    Giá hợp đồng
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="chenhLech" sortRules={phieuSortRules} onSort={handleSortPhieu} align="right" className="py-2 px-2 text-right whitespace-nowrap">
+                    Chênh lệch
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="giaChuaThue" sortRules={phieuSortRules} onSort={handleSortPhieu} align="right" className="py-2 px-2 text-right whitespace-nowrap">
+                    Giá chưa thuế
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="phanTramChietKhau" sortRules={phieuSortRules} onSort={handleSortPhieu} align="center" className="py-2 px-2 text-center whitespace-nowrap">
+                    % CK
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="soTienChietKhau" sortRules={phieuSortRules} onSort={handleSortPhieu} align="right" className="py-2 px-2 text-right whitespace-nowrap">
+                    Tiền chiết khấu
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="tongPhaiThu" sortRules={phieuSortRules} onSort={handleSortPhieu} align="right" className="py-2 px-2 text-right bg-emerald-50 text-emerald-900 whitespace-nowrap">
+                    Tổng phải thu
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="ghiChu" sortRules={phieuSortRules} onSort={handleSortPhieu} align="center" className="py-2 px-2 text-center whitespace-nowrap">
+                    Ghi chú
+                  </MultiSortTh>
                   <th className="py-2 px-2 text-center w-16">Thao tác</th>
                 </tr>
               </thead>
@@ -2762,35 +3363,47 @@ export default function QuanLyCongNoTraSau({
             </div>
           </div>
 
+          <MultiSortActiveBar
+            rules={congTySortRules}
+            labels={CONG_TY_SORT_LABELS}
+            onToggleDir={(key, nextDir) => handleSortCongTy(key, nextDir)}
+            onRemove={(key) => handleSortCongTy(key, null)}
+            onClearAll={() => setCongTySortRules([])}
+          />
+
           {/* Danh sách công ty đối tác */}
           <div className="flex-1 border border-slate-200 rounded-xl overflow-auto bg-white">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 bg-slate-100 text-slate-700 border-b border-slate-200 font-bold uppercase text-[10px]">
                 <tr>
                   <th className="py-2 px-3 w-10 text-center">#</th>
-                  <th className="py-2 px-3">Tên công ty đối tác</th>
-                  <th className="py-2 px-3">Tên khách sạn</th>
-                  <th className="py-2 px-3">Mã số thuế</th>
-                  <th className="py-2 px-3">Địa chỉ</th>
-                  <th className="py-2 px-3 text-center">% Chiết khấu</th>
-                  <th className="py-2 px-3 text-center">% Thuế</th>
-                  <th className="py-2 px-3">Ghi chú</th>
+                  <MultiSortTh sortKey="tenCongTyDoiTac" sortRules={congTySortRules} onSort={handleSortCongTy} className="py-2 px-3">
+                    Tên công ty đối tác
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="tenKhachSan" sortRules={congTySortRules} onSort={handleSortCongTy} className="py-2 px-3">
+                    Tên khách sạn
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="maSoThue" sortRules={congTySortRules} onSort={handleSortCongTy} className="py-2 px-3">
+                    Mã số thuế
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="diaChi" sortRules={congTySortRules} onSort={handleSortCongTy} className="py-2 px-3">
+                    Địa chỉ
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="phanTramChietKhau" sortRules={congTySortRules} onSort={handleSortCongTy} align="center" className="py-2 px-3 text-center whitespace-nowrap">
+                    % Chiết khấu
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="phanTramThue" sortRules={congTySortRules} onSort={handleSortCongTy} align="center" className="py-2 px-3 text-center whitespace-nowrap">
+                    % Thuế
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="ghiChu" sortRules={congTySortRules} onSort={handleSortCongTy} className="py-2 px-3">
+                    Ghi chú
+                  </MultiSortTh>
                   <th className="py-2 px-3 text-center">Link Cố Định Cho Đối Tác</th>
                   <th className="py-2 px-3 text-center w-24">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {congTyList
-                  .filter((c) => {
-                    if (!searchCongTyTab.trim()) return true;
-                    const q = searchCongTyTab.toLowerCase();
-                    return (
-                      c.tenCongTyDoiTac.toLowerCase().includes(q) ||
-                      (c.tenKhachSan || '').toLowerCase().includes(q) ||
-                      (c.maSoThue || '').toLowerCase().includes(q)
-                    );
-                  })
-                  .map((c, idx) => (
+                {sortedCongTyList.map((c, idx) => (
                     <tr key={c.id} className="hover:bg-slate-50">
                       <td className="py-2 px-3 text-center text-slate-500">{idx + 1}</td>
                       <td className="py-2 px-3 font-bold text-slate-900">{c.tenCongTyDoiTac}</td>
@@ -3134,39 +3747,49 @@ export default function QuanLyCongNoTraSau({
             </div>
           </div>
 
+          <MultiSortActiveBar
+            rules={giaHdSortRules}
+            labels={GIA_HD_SORT_LABELS}
+            onToggleDir={(key, nextDir) => handleSortGiaHd(key, nextDir)}
+            onRemove={(key) => handleSortGiaHd(key, null)}
+            onClearAll={() => setGiaHdSortRules([])}
+          />
+
           {/* Table Gia Hop Dong */}
           <div className="flex-1 border border-slate-200 rounded-xl overflow-auto bg-white">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 bg-slate-100 text-slate-700 border-b border-slate-200 font-bold uppercase text-[10px]">
                 <tr>
                   <th className="py-2 px-3 w-10 text-center">#</th>
-                  <th className="py-2 px-3">Công ty đối tác</th>
-                  <th className="py-2 px-3">Khách sạn</th>
-                  <th className="py-2 px-3">Điểm đi</th>
-                  <th className="py-2 px-3">Điểm đến</th>
-                  <th className="py-2 px-3 text-right">Giá 4 chỗ HĐ</th>
-                  <th className="py-2 px-3 text-right">Giá 7 chỗ HĐ</th>
-                  <th className="py-2 px-3 text-center">Tính theo biên lai</th>
-                  <th className="py-2 px-3">Ghi chú</th>
+                  <MultiSortTh sortKey="tenCongTyDoiTac" sortRules={giaHdSortRules} onSort={handleSortGiaHd} className="py-2 px-3">
+                    Công ty đối tác
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="tenKhachSan" sortRules={giaHdSortRules} onSort={handleSortGiaHd} className="py-2 px-3">
+                    Khách sạn
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="diemDi" sortRules={giaHdSortRules} onSort={handleSortGiaHd} className="py-2 px-3">
+                    Điểm đi
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="diemDen" sortRules={giaHdSortRules} onSort={handleSortGiaHd} className="py-2 px-3">
+                    Điểm đến
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="gia4Cho" sortRules={giaHdSortRules} onSort={handleSortGiaHd} align="right" className="py-2 px-3 text-right whitespace-nowrap">
+                    Giá 4 chỗ HĐ
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="gia7Cho" sortRules={giaHdSortRules} onSort={handleSortGiaHd} align="right" className="py-2 px-3 text-right whitespace-nowrap">
+                    Giá 7 chỗ HĐ
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="isGiaTheoBienLai" sortRules={giaHdSortRules} onSort={handleSortGiaHd} align="center" className="py-2 px-3 text-center whitespace-nowrap">
+                    Tính theo biên lai
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="ghiChu" sortRules={giaHdSortRules} onSort={handleSortGiaHd} className="py-2 px-3">
+                    Ghi chú
+                  </MultiSortTh>
                   <th className="py-2 px-3 text-center w-24">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {giaHopDongList
-                  .filter((g) => {
-                    if (filterGiaHdCongTyId !== 'ALL' && String(g.congTyDoiTacId) !== filterGiaHdCongTyId) {
-                      return false;
-                    }
-                    if (!searchGiaHdTab.trim()) return true;
-                    const q = searchGiaHdTab.toLowerCase().trim();
-                    return (
-                      (g.tenCongTyDoiTac || '').toLowerCase().includes(q) ||
-                      (g.tenKhachSan || '').toLowerCase().includes(q) ||
-                      (g.diemDi || '').toLowerCase().includes(q) ||
-                      (g.diemDen || '').toLowerCase().includes(q)
-                    );
-                  })
-                  .map((g, idx) => (
+                {sortedGiaHopDongList.map((g, idx) => (
                     <tr key={g.id} className="hover:bg-slate-50">
                       <td className="py-2 px-3 text-center text-slate-500">{idx + 1}</td>
                       <td className="py-2 px-3 font-bold text-slate-900">{g.tenCongTyDoiTac}</td>
@@ -3428,37 +4051,40 @@ export default function QuanLyCongNoTraSau({
             </div>
           </div>
 
+          <MultiSortActiveBar
+            rules={theSortRules}
+            labels={THE_SORT_LABELS}
+            onToggleDir={(key, nextDir) => handleSortThe(key, nextDir)}
+            onRemove={(key) => handleSortThe(key, null)}
+            onClearAll={() => setTheSortRules([])}
+          />
+
           {/* Table The Doi Tac */}
           <div className="flex-1 border border-slate-200 rounded-xl overflow-auto bg-white">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 bg-slate-100 text-slate-700 border-b border-slate-200 font-bold uppercase text-[10px]">
                 <tr>
                   <th className="py-2 px-3 w-10 text-center">#</th>
-                  <th className="py-2 px-3">Công ty đối tác</th>
-                  <th className="py-2 px-3">Tên khách sạn</th>
-                  <th className="py-2 px-3 text-center">Hình thức thẻ</th>
-                  <th className="py-2 px-3 text-center">Mã QRCode (4 số) / Dải số thẻ giấy</th>
-                  <th className="py-2 px-3">Ghi chú</th>
+                  <MultiSortTh sortKey="tenCongTyDoiTac" sortRules={theSortRules} onSort={handleSortThe} className="py-2 px-3">
+                    Công ty đối tác
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="tenKhachSan" sortRules={theSortRules} onSort={handleSortThe} className="py-2 px-3">
+                    Tên khách sạn
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="loaiThe" sortRules={theSortRules} onSort={handleSortThe} align="center" className="py-2 px-3 text-center whitespace-nowrap">
+                    Hình thức thẻ
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="maThe" sortRules={theSortRules} onSort={handleSortThe} align="center" className="py-2 px-3 text-center whitespace-nowrap">
+                    Mã QRCode (4 số) / Dải số thẻ giấy
+                  </MultiSortTh>
+                  <MultiSortTh sortKey="ghiChu" sortRules={theSortRules} onSort={handleSortThe} className="py-2 px-3">
+                    Ghi chú
+                  </MultiSortTh>
                   <th className="py-2 px-3 text-center w-24">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {theDoiTacList
-                  .filter((t) => {
-                    if (filterTheCongTyId !== 'ALL' && String(t.congTyDoiTacId) !== filterTheCongTyId) {
-                      return false;
-                    }
-                    if (!searchTheTab.trim()) return true;
-                    const q = searchTheTab.toLowerCase().trim();
-                    return (
-                      (t.tenCongTyDoiTac || '').toLowerCase().includes(q) ||
-                      (t.tenKhachSan || '').toLowerCase().includes(q) ||
-                      (t.maSoQr || '').toLowerCase().includes(q) ||
-                      String(t.tuSo || '').includes(q) ||
-                      String(t.denSo || '').includes(q)
-                    );
-                  })
-                  .map((t, idx) => (
+                {sortedTheDoiTacList.map((t, idx) => (
                     <tr key={t.id} className="hover:bg-slate-50">
                       <td className="py-2 px-3 text-center text-slate-500">{idx + 1}</td>
                       <td className="py-2 px-3 font-bold text-slate-900">{t.tenCongTyDoiTac}</td>
