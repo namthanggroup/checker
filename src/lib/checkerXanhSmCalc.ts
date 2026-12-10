@@ -153,6 +153,10 @@ export async function dongBoTatCaCuocXeXanhSm(
              COALESCE(x.orderTime, x.thoiGianCuoc) AS orderTime,
              x.completedTime,
              x.caDoiSoat,
+             CASE
+               WHEN UPPER(LTRIM(RTRIM(ISNULL(x.status, 'COMPLETED')))) IN ('COMPLETED', N'HOÀN THÀNH', '') THEN 1
+               ELSE 0
+             END AS isCompletedStatus,
              COALESCE(
                NULLIF(REPLACE(LTRIM(RTRIM(ISNULL(x.soTai, ''))), 'CM', ''), ''),
                pm.cleanSoTai,
@@ -186,6 +190,12 @@ export async function dongBoTatCaCuocXeXanhSm(
               ISNULL(x.distance, ISNULL(x.kmGsm, 0)) > 0
               OR ISNULL(x.totalFeeDisplay, ISNULL(x.giaGsm, 0)) > 0
             )
+          )
+          OR (
+            ISNULL(x.caDoiSoat, '') >= '2026-12-10'
+            AND UPPER(LTRIM(RTRIM(ISNULL(x.status, '')))) NOT IN ('SCHEDULED', 'RESERVED', 'CANCELLED', 'CANCELED', N'HỦY')
+            AND ISNULL(x.distance, ISNULL(x.kmGsm, 0)) > 0
+            AND ISNULL(x.totalFeeDisplay, ISNULL(x.giaGsm, 0)) > 0
           )
         )
         AND NOT (ISNULL(x.isQua5h, 0) = 1 AND x.ngayGoc IS NOT NULL AND x.caDoiSoat <> x.ngayGoc AND (@ngayDoiSoat IS NOT NULL AND x.ngayGoc = @ngayDoiSoat))
@@ -301,6 +311,24 @@ export async function dongBoTatCaCuocXeXanhSm(
               OR (x.orderTime IS NOT NULL AND dh.effBatDau IS NOT NULL AND (ISNULL(x.caDoiSoat, dh.caDoiSoat) <= '2026-11-20' OR (ISNULL(x.caDoiSoat, dh.caDoiSoat) < '2026-11-30' AND x.orderTime <= DATEADD(SECOND, 120, dh.effBatDau)) OR (ISNULL(x.caDoiSoat, dh.caDoiSoat) >= '2026-11-30' AND x.orderTime <= DATEADD(SECOND, 120, dh.effBatDau) AND (dh.effKetThuc IS NULL OR dh.effKetThuc > x.orderTime))) AND ABS(DATEDIFF(SECOND, dh.effBatDau, x.orderTime)) <= 900)
               OR (x.orderTime IS NOT NULL AND dh.rawBatDau IS NOT NULL AND (ISNULL(x.caDoiSoat, dh.caDoiSoat) <= '2026-11-20' OR (ISNULL(x.caDoiSoat, dh.caDoiSoat) < '2026-11-30' AND x.orderTime <= DATEADD(SECOND, 120, dh.rawBatDau)) OR (ISNULL(x.caDoiSoat, dh.caDoiSoat) >= '2026-11-30' AND x.orderTime <= DATEADD(SECOND, 120, dh.rawBatDau) AND (dh.rawKetThuc IS NULL OR dh.rawKetThuc > x.orderTime))) AND ABS(DATEDIFF(SECOND, dh.rawBatDau, x.orderTime)) <= 900)
             )
+            AND (
+              ISNULL(x.caDoiSoat, dh.caDoiSoat) < '2026-12-10'
+              OR x.isCompletedStatus = 1
+              OR (
+                ISNULL(dh.kmCoKhach, 0) > 0
+                AND (
+                  (dh.effKetThuc IS NOT NULL AND dh.effKetThuc > x.orderTime)
+                  OR (dh.rawKetThuc IS NOT NULL AND dh.rawKetThuc > x.orderTime)
+                )
+                AND ABS(ISNULL(dh.kmCoKhach, 0) - ISNULL(x.distance, 0)) <= (
+                  CASE
+                    WHEN ISNULL(x.distance, 0) <= 5 THEN 2.0
+                    WHEN ISNULL(x.distance, 0) < 20 THEN 4.5
+                    ELSE ROUND(ISNULL(x.distance, 0) * 0.30, 2)
+                  END
+                )
+              )
+            )
 
           UNION ALL
 
@@ -380,6 +408,24 @@ export async function dongBoTatCaCuocXeXanhSm(
               OR (x.completedTime IS NOT NULL AND dh.rawKetThuc IS NOT NULL AND ABS(DATEDIFF(SECOND, dh.rawKetThuc, x.completedTime)) <= 900)
               OR (x.orderTime IS NOT NULL AND dh.effBatDau IS NOT NULL AND (ISNULL(x.caDoiSoat, dh.caDoiSoat) <= '2026-11-20' OR (ISNULL(x.caDoiSoat, dh.caDoiSoat) < '2026-11-30' AND x.orderTime <= DATEADD(SECOND, 120, dh.effBatDau)) OR (ISNULL(x.caDoiSoat, dh.caDoiSoat) >= '2026-11-30' AND x.orderTime <= DATEADD(SECOND, 120, dh.effBatDau) AND (dh.effKetThuc IS NULL OR dh.effKetThuc > x.orderTime))) AND ABS(DATEDIFF(SECOND, dh.effBatDau, x.orderTime)) <= 900)
               OR (x.orderTime IS NOT NULL AND dh.rawBatDau IS NOT NULL AND (ISNULL(x.caDoiSoat, dh.caDoiSoat) <= '2026-11-20' OR (ISNULL(x.caDoiSoat, dh.caDoiSoat) < '2026-11-30' AND x.orderTime <= DATEADD(SECOND, 120, dh.rawBatDau)) OR (ISNULL(x.caDoiSoat, dh.caDoiSoat) >= '2026-11-30' AND x.orderTime <= DATEADD(SECOND, 120, dh.rawBatDau) AND (dh.rawKetThuc IS NULL OR dh.rawKetThuc > x.orderTime))) AND ABS(DATEDIFF(SECOND, dh.rawBatDau, x.orderTime)) <= 900)
+            )
+            AND (
+              ISNULL(x.caDoiSoat, dh.caDoiSoat) < '2026-12-10'
+              OR x.isCompletedStatus = 1
+              OR (
+                ISNULL(dh.kmCoKhach, 0) > 0
+                AND (
+                  (dh.effKetThuc IS NOT NULL AND dh.effKetThuc > x.orderTime)
+                  OR (dh.rawKetThuc IS NOT NULL AND dh.rawKetThuc > x.orderTime)
+                )
+                AND ABS(ISNULL(dh.kmCoKhach, 0) - ISNULL(x.distance, 0)) <= (
+                  CASE
+                    WHEN ISNULL(x.distance, 0) <= 5 THEN 2.0
+                    WHEN ISNULL(x.distance, 0) < 20 THEN 4.5
+                    ELSE ROUND(ISNULL(x.distance, 0) * 0.30, 2)
+                  END
+                )
+              )
             )
         ) u
       ) p;
