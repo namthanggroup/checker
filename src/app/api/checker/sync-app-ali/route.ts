@@ -813,7 +813,8 @@ async function fetchAliGsmHtmlPricingMap(
   cookie: string,
   fromDateRequest: string,
   toDateRequest: string,
-  neededProvinceIds: Set<string>
+  neededProvinceIds: Set<string>,
+  caDoiSoat?: string
 ): Promise<
   Map<
     string,
@@ -894,9 +895,16 @@ async function fetchAliGsmHtmlPricingMap(
         const html1 = await p1Res.text();
         parseHtmlRows(html1);
 
-        const totalMatch = html1.match(/của\s+([\d,.]+)\s+kết\s+quả/i);
+        const isFrom20261210 = Boolean(caDoiSoat && caDoiSoat >= '2026-12-10');
+        const cleanHtmlText = isFrom20261210
+          ? html1.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+          : '';
+        const totalMatch = isFrom20261210
+          ? cleanHtmlText.match(/(?:của|trong\s+tổng\s+số)\s+([\d,.]+)\s+kết\s+quả/i) ||
+            html1.match(/của\s+([\d,.]+)\s+kết\s+quả/i)
+          : html1.match(/của\s+([\d,.]+)\s+kết\s+quả/i);
         const totalCount = totalMatch ? parseInt(totalMatch[1].replace(/[^\d]/g, ''), 10) || 0 : 0;
-        const totalPages = Math.min(40, Math.ceil(totalCount / 20));
+        const totalPages = Math.min(isFrom20261210 ? 100 : 40, Math.ceil(totalCount / 20));
 
         for (let startP = 2; startP <= totalPages; startP += 10) {
           const batchPromises: Promise<string>[] = [];
@@ -1106,17 +1114,27 @@ async function backfillExistingGsmTipsInDb(params: {
         }
       }
     }
+    const isFrom20261210 = caDoiSoat >= '2026-12-10';
     const req = pool.request();
     req.input('caDoiSoat', sql.VarChar(20), caDoiSoat);
     const existingRes = await req.query(`
       SELECT id, COALESCE(orderId, maCuocGsm) AS orderId, soTai, paymentMethod, ISNULL(tipAmount, 0) AS tipAmount, ISNULL(discount, 0) AS discount
       FROM [checker-namthang].[dbo].[duLieuCuocXanhSm] WITH (NOLOCK)
       WHERE caDoiSoat = @caDoiSoat
-        AND LOWER(LTRIM(RTRIM(ISNULL(paymentMethod, 'cash')))) <> 'cash'
-        AND LOWER(LTRIM(RTRIM(ISNULL(paymentMethod, 'cash')))) NOT LIKE N'%tiền mặt%'
+        AND (
+          (
+            LOWER(LTRIM(RTRIM(ISNULL(paymentMethod, 'cash')))) <> 'cash'
+            AND LOWER(LTRIM(RTRIM(ISNULL(paymentMethod, 'cash')))) NOT LIKE N'%tiền mặt%'
+          )
+          OR (
+            @caDoiSoat >= '2026-12-10'
+            AND serviceName LIKE N'%ĐIỆN%'
+            AND serviceName NOT LIKE N'%Nam Thắng%'
+          )
+        )
     `);
 
-    const itemsToCheck: { orderId: string; soTai: string; currentTip: number }[] = [];
+    const itemsToCheck: { orderId: string; soTai: string; currentTip: number; currentPm: string }[] = [];
     const neededProvinces = new Set<string>();
     for (const r of existingRes.recordset || []) {
       const oid = String(r.orderId || '').trim();
@@ -1131,7 +1149,12 @@ async function backfillExistingGsmTipsInDb(params: {
           requestedKhuVuc || (isAdmin ? 'ALL' : null)
         )
       ) {
-        itemsToCheck.push({ orderId: oid, soTai: st, currentTip: Math.round(Number(r.tipAmount) || 0) });
+        itemsToCheck.push({
+          orderId: oid,
+          soTai: st,
+          currentTip: Math.round(Number(r.tipAmount) || 0),
+          currentPm: String(r.paymentMethod || '').trim(),
+        });
         if (st.startsWith('CM')) neededProvinces.add('63');
         else if (st.startsWith('BL') || st.startsWith('PLFBL')) neededProvinces.add('64');
         else if (st.startsWith('ST') || st.startsWith('PLFST')) neededProvinces.add('20');
@@ -1146,18 +1169,28 @@ async function backfillExistingGsmTipsInDb(params: {
 
     if (itemsToCheck.length === 0) return 0;
 
-    const [gsmInfoMap, resolvedAliHtmlMap] = await Promise.all([
-      fetchGsmTipsAndPricingFromPortal(
-        pool,
-        congTyId,
-        itemsToCheck.map((x) => ({ orderId: x.orderId, soTai: x.soTai }))
-      ),
-      aliHtmlPricingMap
-        ? Promise.resolve(aliHtmlPricingMap)
-        : aliBaseUrl && aliCookie && fromDateRequest && toDateRequest && neededProvinces.size > 0
-          ? fetchAliGsmHtmlPricingMap(aliBaseUrl, aliCookie, fromDateRequest, toDateRequest, neededProvinces)
-          : Promise.resolve(new Map()),
-    ]);
+    const resolvedAliHtmlMap = aliHtmlPricingMap
+      ? aliHtmlPricingMap
+      : aliBaseUrl && aliCookie && fromDateRequest && toDateRequest && neededProvinces.size > 0
+        ? await fetchAliGsmHtmlPricingMap(aliBaseUrl, aliCookie, fromDateRequest, toDateRequest, neededProvinces, caDoiSoat)
+        : new Map();
+
+    const itemsForGsmPortal = isFrom20261210
+      ? itemsToCheck.filter((x) => {
+          const pmLow = x.currentPm.toLowerCase();
+          if (pmLow !== '' && pmLow !== 'cash' && !pmLow.includes('tiền mặt')) return true;
+          const h = resolvedAliHtmlMap.get(x.orderId);
+          if (!h) return true;
+          const hPm = String(h.hinhThucTt || '').trim().toLowerCase();
+          return (hPm === '' || (!hPm.includes('tiền mặt') && hPm !== 'cash') || (h.khuyenMai || 0) > 0);
+        })
+      : itemsToCheck;
+
+    const gsmInfoMap = await fetchGsmTipsAndPricingFromPortal(
+      pool,
+      congTyId,
+      itemsForGsmPortal.map((x) => ({ orderId: x.orderId, soTai: x.soTai }))
+    );
 
     const updates: {
       orderId: string;
@@ -1174,16 +1207,38 @@ async function backfillExistingGsmTipsInDb(params: {
       const info = gsmInfoMap.get(oid);
       const aliHtml = resolvedAliHtmlMap.get(oid);
       const bestTip = Math.max(info?.tipAmount || 0, aliHtml?.tip || 0);
-      const bestDiscount = info?.discount || aliHtml?.khuyenMai || 0;
-      if (bestTip > 0 || bestDiscount > 0) {
+      const bestDiscount = isFrom20261210
+        ? Math.max(info?.discount || 0, aliHtml?.khuyenMai || 0)
+        : (info?.discount || aliHtml?.khuyenMai || 0);
+      const rawResolvedPm = String(info?.paymentMethod || aliHtml?.hinhThucTt || '').trim();
+      const resolvedPm =
+        isFrom20261210 && rawResolvedPm && (rawResolvedPm.toLowerCase().includes('tiền mặt') || rawResolvedPm.toLowerCase() === 'cash')
+          ? 'cash'
+          : rawResolvedPm;
+      const curPmLow = item.currentPm.toLowerCase();
+      const needPmFix =
+        isFrom20261210 &&
+        Boolean(
+          resolvedPm &&
+            resolvedPm.toLowerCase() !== 'cash' &&
+            (curPmLow === '' || curPmLow === 'cash' || curPmLow === 'gsm-online') &&
+            resolvedPm !== item.currentPm
+        );
+
+      if (bestTip > 0 || bestDiscount > 0 || needPmFix) {
         if (bestTip > item.currentTip) newlyTippedCount++;
         updates.push({
           orderId: oid,
           tipAmount: bestTip,
           discount: bestDiscount,
           totalFeeDisplay: info?.totalFeeDisplay || (aliHtml ? aliHtml.tienCuoc + aliHtml.phuPhi : 0),
-          totalPayDisplay: info?.totalPayDisplay || aliHtml?.tongThu || 0,
-          paymentMethod: info?.paymentMethod || aliHtml?.hinhThucTt || '',
+          totalPayDisplay:
+            isFrom20261210
+              ? ((info && (info.totalPayDisplay > 0 || (info.totalFeeDisplay > 0 && info.discount >= info.totalFeeDisplay)))
+                  ? info.totalPayDisplay
+                  : (aliHtml && (aliHtml.tongThu > 0 || aliHtml.khuyenMai > 0) ? aliHtml.tongThu : 0))
+              : (info?.totalPayDisplay || aliHtml?.tongThu || 0),
+          paymentMethod: resolvedPm,
         });
       }
     }
@@ -1197,8 +1252,31 @@ async function backfillExistingGsmTipsInDb(params: {
       UPDATE x
       SET
         x.tipAmount = CASE WHEN u.tipAmount > ISNULL(x.tipAmount, 0) THEN u.tipAmount ELSE x.tipAmount END,
+        x.totalPayDisplay = CASE
+          WHEN @caDoiSoat >= '2026-12-10' AND ISNULL(x.discount, 0) = 0 AND u.discount > 0 AND (u.totalPayDisplay > 0 OR u.discount >= ISNULL(x.totalFeeDisplay, 0))
+          THEN u.totalPayDisplay
+          ELSE x.totalPayDisplay
+        END,
+        x.veViGsm = CASE
+          WHEN @caDoiSoat >= '2026-12-10' AND ISNULL(x.discount, 0) = 0 AND u.discount > 0 AND (u.totalPayDisplay > 0 OR u.discount >= ISNULL(x.totalFeeDisplay, 0))
+          THEN u.totalPayDisplay
+          ELSE x.veViGsm
+        END,
+        x.truChenhLechGsm = CASE
+          WHEN @caDoiSoat >= '2026-12-10' AND ISNULL(x.discount, 0) = 0 AND u.discount > 0 AND (u.totalPayDisplay > 0 OR u.discount >= ISNULL(x.totalFeeDisplay, 0))
+          THEN CASE WHEN ISNULL(x.totalFeeDisplay, 0) > u.totalPayDisplay THEN ISNULL(x.totalFeeDisplay, 0) - u.totalPayDisplay ELSE 0 END
+          ELSE x.truChenhLechGsm
+        END,
         x.discount = CASE WHEN ISNULL(x.discount, 0) = 0 AND u.discount > 0 THEN u.discount ELSE x.discount END,
-        x.paymentMethod = CASE WHEN (x.paymentMethod IS NULL OR x.paymentMethod = 'GSM-ONLINE') AND u.paymentMethod <> '' THEN u.paymentMethod ELSE x.paymentMethod END
+        x.paymentMethod = CASE
+          WHEN (
+            x.paymentMethod IS NULL
+            OR x.paymentMethod = 'GSM-ONLINE'
+            OR (@caDoiSoat >= '2026-12-10' AND LOWER(LTRIM(RTRIM(ISNULL(x.paymentMethod, 'cash')))) = 'cash' AND LOWER(LTRIM(RTRIM(u.paymentMethod))) <> 'cash')
+          ) AND u.paymentMethod <> ''
+          THEN u.paymentMethod
+          ELSE x.paymentMethod
+        END
       FROM [checker-namthang].[dbo].[duLieuCuocXanhSm] x
       INNER JOIN OPENJSON(@jsonUpd)
       WITH (
@@ -1449,14 +1527,15 @@ async function syncGsmFromAliSession(params: {
   }
 
   // Lấy chi tiết Phụ phí, Tip, Khuyến mãi, Tổng thu khách từ bảng HTML Đối tác GSM của Ali
-  // và tra cứu thêm Tip Amount thực tế từ cổng GSM cho các cuốc thanh toán không tiền mặt
+  // và tra cứu thêm Tip Amount / Hình thức thanh toán thực tế từ cổng GSM cho các cuốc thanh toán không tiền mặt
+  const isFrom20261210 = caDoiSoat >= '2026-12-10';
   const neededProvinceIds = new Set<string>();
   const nonCashItemsForGsmTip: { orderId: string; soTai: string }[] = [];
   for (const r of newGsmRows) {
     const oid = String(r['ID ĐỐI TÁC'] || r['ID HỆ THỐNG'] || '').trim();
     const st = String(r['Số tài'] || r['Số Tài'] || '').trim().toUpperCase();
     const rawPm = String(r['Hình thức Thanh toán'] || '').trim().toLowerCase();
-    if (oid && rawPm && !rawPm.includes('tiền mặt') && rawPm !== 'cash') {
+    if (!isFrom20261210 && oid && rawPm && !rawPm.includes('tiền mặt') && rawPm !== 'cash') {
       nonCashItemsForGsmTip.push({ orderId: oid, soTai: st });
     }
     if (st.startsWith('CM')) neededProvinceIds.add('63');
@@ -1470,11 +1549,37 @@ async function syncGsmFromAliSession(params: {
     else neededProvinceIds.add('15');
   }
 
-  const [aliHtmlPricingMap, gsmTipPricingMap, gsmCompletedMap] = await Promise.all([
-    fetchAliGsmHtmlPricingMap(baseUrl, cookie, fromDateRequest, toDateRequest, neededProvinceIds),
-    fetchGsmTipsAndPricingFromPortal(pool, congTyId, nonCashItemsForGsmTip),
-    fetchGsmCompletedTimeMapFromPortal(pool, congTyId, caDoiSoat),
-  ]);
+  let aliHtmlPricingMap: Awaited<ReturnType<typeof fetchAliGsmHtmlPricingMap>>;
+  let gsmTipPricingMap: Awaited<ReturnType<typeof fetchGsmTipsAndPricingFromPortal>>;
+  let gsmCompletedMap: Awaited<ReturnType<typeof fetchGsmCompletedTimeMapFromPortal>>;
+
+  if (isFrom20261210) {
+    [aliHtmlPricingMap, gsmCompletedMap] = await Promise.all([
+      fetchAliGsmHtmlPricingMap(baseUrl, cookie, fromDateRequest, toDateRequest, neededProvinceIds, caDoiSoat),
+      fetchGsmCompletedTimeMapFromPortal(pool, congTyId, caDoiSoat),
+    ]);
+    for (const r of newGsmRows) {
+      const oid = String(r['ID ĐỐI TÁC'] || r['ID HỆ THỐNG'] || '').trim();
+      const st = String(r['Số tài'] || r['Số Tài'] || '').trim().toUpperCase();
+      if (!oid) continue;
+      const aliHtml = aliHtmlPricingMap.get(oid);
+      const combinedPm = String(r['Hình thức Thanh toán'] || aliHtml?.hinhThucTt || '').trim().toLowerCase();
+      if (
+        combinedPm === '' ||
+        (!combinedPm.includes('tiền mặt') && combinedPm !== 'cash') ||
+        (aliHtml?.khuyenMai || 0) > 0
+      ) {
+        nonCashItemsForGsmTip.push({ orderId: oid, soTai: st });
+      }
+    }
+    gsmTipPricingMap = await fetchGsmTipsAndPricingFromPortal(pool, congTyId, nonCashItemsForGsmTip);
+  } else {
+    [aliHtmlPricingMap, gsmTipPricingMap, gsmCompletedMap] = await Promise.all([
+      fetchAliGsmHtmlPricingMap(baseUrl, cookie, fromDateRequest, toDateRequest, neededProvinceIds, caDoiSoat),
+      fetchGsmTipsAndPricingFromPortal(pool, congTyId, nonCashItemsForGsmTip),
+      fetchGsmCompletedTimeMapFromPortal(pool, congTyId, caDoiSoat),
+    ]);
+  }
 
   const payloadItems = newGsmRows.map((r) => {
     const orderId = String(r['ID ĐỐI TÁC'] || r['ID HỆ THỐNG'] || '').trim();
@@ -1516,11 +1621,18 @@ async function syncGsmFromAliSession(params: {
     const totalFeeDisplay = gsmInfo?.totalFeeDisplay || aliTotalFee || excelFee;
 
     const excelDiscount = parseVNCurrency(r['Khuyến mãi'] || r['KHUYẾN MÃI'] || r['Discount'] || 0);
-    const discount = gsmInfo?.discount ?? aliHtml?.khuyenMai ?? excelDiscount;
+    const discount = isFrom20261210
+      ? Math.max(gsmInfo?.discount || 0, aliHtml?.khuyenMai || 0, excelDiscount)
+      : (gsmInfo?.discount ?? aliHtml?.khuyenMai ?? excelDiscount);
 
-    const totalPayDisplay =
-      gsmInfo?.totalPayDisplay ||
-      (aliHtml && aliHtml.tongThu > 0 ? aliHtml.tongThu : Math.max(0, totalFeeDisplay - discount));
+    const totalPayDisplay = isFrom20261210
+      ? ((gsmInfo && (gsmInfo.totalPayDisplay > 0 || (gsmInfo.totalFeeDisplay > 0 && gsmInfo.discount >= gsmInfo.totalFeeDisplay)))
+          ? gsmInfo.totalPayDisplay
+          : (aliHtml && (aliHtml.tongThu > 0 || aliHtml.khuyenMai > 0)
+              ? aliHtml.tongThu
+              : Math.max(0, totalFeeDisplay - discount)))
+      : (gsmInfo?.totalPayDisplay ||
+          (aliHtml && aliHtml.tongThu > 0 ? aliHtml.tongThu : Math.max(0, totalFeeDisplay - discount)));
     const truChenhLech = Math.max(0, totalFeeDisplay - totalPayDisplay);
 
     const excelTip = parseVNCurrency(r['Tip'] || r['TIP'] || r['Tiền tip'] || r['Tip Amount'] || 0);
