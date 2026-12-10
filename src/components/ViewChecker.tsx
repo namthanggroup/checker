@@ -3905,6 +3905,8 @@ export default function ViewChecker({
             doanhThuThucTe: (isHuy || isChuyenCa || isGsm || isKoId) ? 0 : Number(hd.giaHopDong || 0),
             diemDonThucTe: '',
             diemTraThucTe: '',
+            diemDonDongHo: '',
+            diemTraDongHo: '',
             thoiGianBatDauThucTe: null,
             thoiGianKetThucThucTe: null,
             ckBatDau: null,
@@ -4072,6 +4074,8 @@ export default function ViewChecker({
           doanhThuThucTe: (isHuy || isChuyenCa || isGsm || isKoId) ? 0 : Number(hd.giaHopDong || 0),
           diemDonThucTe: '',
           diemTraThucTe: '',
+          diemDonDongHo: '',
+          diemTraDongHo: '',
           thoiGianBatDauThucTe: null,
           thoiGianKetThucThucTe: null,
           ckBatDau: null,
@@ -12311,8 +12315,11 @@ export default function ViewChecker({
                         );
                       })()}
 
-                      {/* 9. Điểm Đón (trên hợp đồng và thực tế) */}
-                      <td className="py-2 px-3 text-[11px] whitespace-nowrap" title={`Hợp đồng: ${r.diemDon || '—'}\nThực tế: ${!isResetThamChieu && r.daDoDuoc ? (r.diemDonThucTe || '—') : '—'}`}>
+                      {/* 9. Điểm Đón (trên hợp đồng, thực tế và đồng hồ thô) */}
+                      <td
+                        className="py-2 px-3 text-[11px] whitespace-nowrap"
+                        title={`Hợp đồng: ${r.diemDon || '—'}\nThực tế (Cuốc khách): ${!isResetThamChieu && r.daDoDuoc ? (r.diemDonThucTe || '—') : '—'}\nĐồng Hồ (Thô): ${!isResetThamChieu && r.daDoDuoc ? (r.diemDonDongHo || '—') : '—'}`}
+                      >
                         <div className="flex flex-col gap-1 whitespace-nowrap">
                           <div className="flex items-center gap-1.5 whitespace-nowrap">
                             <span className="text-[9px] font-bold text-slate-400 uppercase shrink-0">HĐ:</span>
@@ -12331,11 +12338,27 @@ export default function ViewChecker({
                               <span className="italic">—</span>
                             </div>
                           )}
+                          {!isResetThamChieu && r.daDoDuoc && r.diemDonDongHo ? (
+                            <div className="flex items-center gap-1.5 whitespace-nowrap">
+                              <span className="text-[9px] font-bold text-emerald-700 uppercase shrink-0" title="Điểm đầu theo Đồng Hồ (Thô)">ĐH:</span>
+                              <span className="text-emerald-800 font-medium bg-emerald-50/80 px-1.5 py-0.2 rounded border border-emerald-200/80 text-[10.5px]">
+                                {r.diemDonDongHo}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5 whitespace-nowrap text-slate-400 text-[10px]">
+                              <span className="text-[9px] font-bold uppercase shrink-0" title="Điểm đầu theo Đồng Hồ (Thô)">ĐH:</span>
+                              <span className="italic">—</span>
+                            </div>
+                          )}
                         </div>
                       </td>
 
-                      {/* 10. Điểm Trả (trên hợp đồng và thực tế) */}
-                      <td className="py-2 px-3 text-[11px] whitespace-nowrap" title={`Hợp đồng: ${r.diemTra || '—'}\nThực tế: ${!isResetThamChieu && r.daDoDuoc ? (r.diemTraThucTe || '—') : '—'}`}>
+                      {/* 10. Điểm Trả (trên hợp đồng, thực tế và đồng hồ thô) */}
+                      <td
+                        className="py-2 px-3 text-[11px] whitespace-nowrap"
+                        title={`Hợp đồng: ${r.diemTra || '—'}\nThực tế (Cuốc khách): ${!isResetThamChieu && r.daDoDuoc ? (r.diemTraThucTe || '—') : '—'}\nĐồng Hồ (Thô): ${!isResetThamChieu && r.daDoDuoc ? (r.diemTraDongHo || '—') : '—'}`}
+                      >
                         <div className="flex flex-col gap-1 whitespace-nowrap">
                           <div className="flex items-center gap-1.5 whitespace-nowrap">
                             <span className="text-[9px] font-bold text-slate-400 uppercase shrink-0">HĐ:</span>
@@ -12351,6 +12374,19 @@ export default function ViewChecker({
                           ) : (
                             <div className="flex items-center gap-1.5 whitespace-nowrap text-slate-400 text-[10px]">
                               <span className="text-[9px] font-bold uppercase shrink-0">TT:</span>
+                              <span className="italic">—</span>
+                            </div>
+                          )}
+                          {!isResetThamChieu && r.daDoDuoc && r.diemTraDongHo ? (
+                            <div className="flex items-center gap-1.5 whitespace-nowrap">
+                              <span className="text-[9px] font-bold text-emerald-700 uppercase shrink-0" title="Điểm cuối theo Đồng Hồ (Thô)">ĐH:</span>
+                              <span className="text-emerald-800 font-medium bg-emerald-50/80 px-1.5 py-0.2 rounded border border-emerald-200/80 text-[10.5px]">
+                                {r.diemTraDongHo}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5 whitespace-nowrap text-slate-400 text-[10px]">
+                              <span className="text-[9px] font-bold uppercase shrink-0" title="Điểm cuối theo Đồng Hồ (Thô)">ĐH:</span>
                               <span className="italic">—</span>
                             </div>
                           )}

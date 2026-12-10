@@ -348,8 +348,10 @@ export interface CuocXeHopDongTourRecord {
   loaiCuoc?: string | null;
   thanhTienDongHo?: number | null;// Thành tiền hiển thị trên đồng hồ gốc
   thucThu?: number | null;        // Thực thu (lái xe nhập tham khảo)
-  diemDonThucTe?: string | null;  // Điểm đón thực tế từ cuốc xe đồng hồ
-  diemTraThucTe?: string | null;  // Điểm trả thực tế từ cuốc xe đồng hồ
+  diemDonThucTe?: string | null;  // Điểm đón thực tế (ưu tiên từ số liệu cuốc khách)
+  diemTraThucTe?: string | null;  // Điểm trả thực tế (ưu tiên từ số liệu cuốc khách)
+  diemDonDongHo?: string | null;  // Điểm đầu lấy trực tiếp từ Đồng Hồ (Thô)
+  diemTraDongHo?: string | null;  // Điểm cuối lấy trực tiếp từ Đồng Hồ (Thô)
   thoiGianBatDauThucTe?: string | null; // Thời gian bắt đầu thực tế từ cuốc xe đồng hồ
   thoiGianKetThucThucTe?: string | null; // Thời gian kết thúc thực tế từ cuốc xe đồng hồ
   ckBatDau?: string | null;       // Giờ bắt đầu từ số liệu cuốc khách

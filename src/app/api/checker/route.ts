@@ -2362,6 +2362,16 @@ export async function GET(request: NextRequest) {
             END AS diemTraThucTe,
             CASE 
               WHEN ${condResetThamChieuHd}
+              THEN ''
+              ELSE ISNULL(LTRIM(RTRIM(dh.diemDau)), '')
+            END AS diemDonDongHo,
+            CASE 
+              WHEN ${condResetThamChieuHd}
+              THEN ''
+              ELSE ISNULL(LTRIM(RTRIM(dh.diemCuoi)), '')
+            END AS diemTraDongHo,
+            CASE 
+              WHEN ${condResetThamChieuHd}
               THEN NULL
               ELSE COALESCE(ck.ckBatDau, dh.ckBatDau, dh.batDau)
             END AS thoiGianBatDauThucTe,
