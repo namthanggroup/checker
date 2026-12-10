@@ -23,6 +23,7 @@ import {
   invalidateCheckerCache,
 } from '@/lib/checkerCache';
 import { invalidateShiftWorksCache } from '@/lib/phieuCheckerCache';
+import { getVehicleHtkdFallbackLookup } from '@/lib/vehicleHtkdFallback';
 import {
   normalizeDriverCode,
   normalizeDriverDisplayText,
@@ -5332,6 +5333,7 @@ export async function GET(request: NextRequest) {
         ttRes,
         notesRes,
         khuVucs,
+        htkdFallback,
       ] = await Promise.all([
         dataReq.query(aggregateSql),
         getKhongCheckerSet(pool, viewerCongTyId, normalizedNgay),
@@ -5522,6 +5524,7 @@ export async function GET(request: NextRequest) {
           `);
           return kvRes.recordset.map((r: any) => r.khuVuc).filter(Boolean);
         }, 120000).catch(() => []),
+        getVehicleHtkdFallbackLookup(pool, ngayCheckerVal, endWindow),
       ]);
 
       const rawAggregated = aggRes.recordset || [];
@@ -6055,7 +6058,9 @@ export async function GET(request: NextRequest) {
         totalKhoanTruyThu += tongKhoanTruyThu;
 
         const tenCongTyVal = getTenCongTyBySoHieu(r.soHieu, r.bienSo, r.khuVuc);
-        const hinhThucKinhDoanhVal = r.hinhThucKinhDoanh || 'Taxi điện';
+        const hinhThucKinhDoanhVal = htkdFallback.resolveHtkd(r.hinhThucKinhDoanh, r.soHieu, r.bienSo);
+        const loaiHinhHopTacVal = htkdFallback.resolveLhht(r.loaiHinhHopTac, r.soHieu, r.bienSo);
+        const hinhThucLuongVal = htkdFallback.resolveHtl(r.hinhThucLuong, r.soHieu, r.bienSo);
         const htkdLower = String(hinhThucKinhDoanhVal).trim().toLowerCase();
         const isPhuQuocCty =
           tenCongTyVal.toLowerCase().includes('phú quốc') ||
@@ -6124,7 +6129,7 @@ export async function GET(request: NextRequest) {
           // 18. tổng số cuốc gsm hoàn thành trong ngày
           soCuocGsm: soCuocGsmVal,
           // 19. loại hình hợp tác (lấy theo danh sách lên xuống ca)
-          loaiHinhHopTac: r.loaiHinhHopTac || 'Xe Công ty',
+          loaiHinhHopTac: loaiHinhHopTacVal,
           // 20. trừ chênh lệch hợp đồng/tour (số tiền chênh lệch giữa đồng hồ và tiền đăng ký hợp đồng ban đầu + số tiền khuyến mãi bệnh viện bến tàu)
           truChenhLechHopDong: truChenhLechHD,
           // 21. trừ cụp cò (số tiền trừ cụp cò/test xe/lỗi thiết bị/công vụ trong bc đồng hồ thô)
@@ -6172,7 +6177,7 @@ export async function GET(request: NextRequest) {
           // 41. số cuốc app khách hàng (tổng cuốc app khách hàng hoàn thành trong ca)
           soCuocAppKhach: soCuocAppKhachVal,
           // 42. hình thức lương ngày/tháng (lấy theo danh sách lên xuống ca)
-          hinhThucLuong: r.hinhThucLuong || 'Lương ngày',
+          hinhThucLuong: hinhThucLuongVal,
           // 43. Số chỗ
           soCho: r.soCho ? (String(r.soCho).includes('chỗ') ? String(r.soCho) : `${r.soCho} chỗ`) : '5 chỗ',
           // 44. loại hình checker (CHECKER hoặc KHÔNG CHECKER)

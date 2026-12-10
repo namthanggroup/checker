@@ -14,6 +14,7 @@ import {
   sqlAltDriverCodeForJoin,
 } from '@/lib/driverCodeNormalizer';
 import { buildSqlStrictCompanyFilterForDh } from '@/lib/companyScope';
+import { getVehicleHtkdFallbackLookup } from '@/lib/vehicleHtkdFallback';
 
 export interface TongHopDoanhThuFilterOptions {
   ngay: string;
@@ -1427,6 +1428,7 @@ export async function getTongHopDoanhThuRows(
     gpsRes,
     ttRes,
     notesRes,
+    htkdFallback,
   ] = await Promise.all([
     dataReq.query(aggregateSql),
     getKhongCheckerSet(pool, congTyId, ngayCheckerVal),
@@ -1612,6 +1614,7 @@ export async function getTongHopDoanhThuRows(
         console.warn('Error fetching edit notes for tong-hop-doanh-thu:', notesErr);
         return { recordsets: [] as any[] };
       }),
+    getVehicleHtkdFallbackLookup(pool, ngayCheckerVal, endWindow),
   ]);
 
   const rawAggregated = aggRes.recordset || [];
@@ -2090,7 +2093,9 @@ export async function getTongHopDoanhThuRows(
     const soCuocAppKhachVal = shouldZeroOut ? 0 : Number(r.soCuocAppKhach || 0);
 
     const tenCongTyVal = getTenCongTyBySoHieu(r.soHieu, r.bienSo, r.khuVuc, requestedKhuVuc, allowedKhuVucs);
-    const hinhThucKinhDoanhVal = r.hinhThucKinhDoanh || 'Taxi điện';
+    const hinhThucKinhDoanhVal = htkdFallback.resolveHtkd(r.hinhThucKinhDoanh, r.soHieu, r.bienSo);
+    const loaiHinhHopTacVal = htkdFallback.resolveLhht(r.loaiHinhHopTac, r.soHieu, r.bienSo);
+    const hinhThucLuongVal = htkdFallback.resolveHtl(r.hinhThucLuong, r.soHieu, r.bienSo);
     const htkdLower = String(hinhThucKinhDoanhVal).trim().toLowerCase();
     const isPhuQuocCty =
       tenCongTyVal.toLowerCase().includes('phú quốc') ||
@@ -2139,7 +2144,7 @@ export async function getTongHopDoanhThuRows(
       soCuocHuy: 0, // 16
       soCuocHopDong: soCuocHopDongVal, // 17
       soCuocGsm: soCuocGsmVal, // 18
-      loaiHinhHopTac: r.loaiHinhHopTac || 'Xe Công ty', // 19
+      loaiHinhHopTac: loaiHinhHopTacVal, // 19
       truChenhLechHopDong: truChenhLechHD, // 20
       truCupCo, // 21
       truAppKhachHang: truAppKH, // 22
@@ -2164,7 +2169,7 @@ export async function getTongHopDoanhThuRows(
       truAppVnpay: truAppVNP, // 39
       veViVnpay: veViVNP, // 40
       soCuocAppKhach: soCuocAppKhachVal, // 41
-      hinhThucLuong: r.hinhThucLuong || 'Lương ngày', // 42
+      hinhThucLuong: hinhThucLuongVal, // 42
       soCho: r.soCho ? (String(r.soCho).includes('chỗ') ? String(r.soCho) : `${r.soCho} chỗ`) : '5 chỗ', // 43
       loaiHinhChecker: loaiHinhCheckerVal, // 44
       trangThaiCa: isXuongCa ? 'Xuống ca' : 'Lên ca', // 45

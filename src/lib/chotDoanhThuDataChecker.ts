@@ -6,6 +6,7 @@ import {
   sqlNormalizeDriverCode,
   sqlAltDriverCodeForJoin,
 } from './driverCodeNormalizer';
+import { getVehicleHtkdFallbackLookup } from './vehicleHtkdFallback';
 
 export interface ChotDoanhThuDataCheckerResult {
   success: boolean;
@@ -472,8 +473,13 @@ export async function dongBoChotDoanhThuSangDataChecker(
   };
 
   try {
-    const { shiftsRes, kcSet, dhRes, xsmRes, hdRes, appRes, vnpRes, ckRes } =
-      prefetchedInputs || (await prefetchDataCheckerShiftInputs(pool, ngayDoiSoat, targetBaiXes));
+    const [{ shiftsRes, kcSet, dhRes, xsmRes, hdRes, appRes, vnpRes, ckRes }, htkdFallback] =
+      await Promise.all([
+        prefetchedInputs
+          ? Promise.resolve(prefetchedInputs)
+          : prefetchDataCheckerShiftInputs(pool, ngayDoiSoat, targetBaiXes),
+        getVehicleHtkdFallbackLookup(pool, ngayDoiSoat, endWindowDate),
+      ]);
 
     // 2. Xây dựng các Hash Map trong RAM (O(1) lookup)
     const shiftsBySoTai = new Map<string, ActiveShiftRow[]>();
@@ -860,8 +866,8 @@ export async function dongBoChotDoanhThuSangDataChecker(
         loaiCuoc,
         thanhTien,
         idCuocXe,
-        loaiHinhHopTac: s?.loaiHinhHopTac || 'Xe Công ty',
-        hinhThucKinhDoanh: s?.hinhThucKinhDoanh || 'Taxi điện',
+        loaiHinhHopTac: htkdFallback.resolveLhht(s?.loaiHinhHopTac, dh.soHieu || s?.soTai, dh.bienSo || s?.bienKiemSoat),
+        hinhThucKinhDoanh: htkdFallback.resolveHtkd(s?.hinhThucKinhDoanh, dh.soHieu || s?.soTai, dh.bienSo || s?.bienKiemSoat),
         loaiChecker,
         baiXe,
       });
@@ -943,8 +949,8 @@ export async function dongBoChotDoanhThuSangDataChecker(
         depot: x.khuVuc || baiXe || null,
         statusGoc: x.status || (isHuy ? 'Cancelled' : 'COMPLETED'),
         thoiGianHoanThanh: toLocalSqlIso(x.completedTime),
-        loaiHinhHopTac: s?.loaiHinhHopTac || 'Xe Công ty',
-        hinhThucKinhDoanh: s?.hinhThucKinhDoanh || 'Taxi điện',
+        loaiHinhHopTac: htkdFallback.resolveLhht(s?.loaiHinhHopTac, soHieuXe, plate || dh?.bienSo),
+        hinhThucKinhDoanh: htkdFallback.resolveHtkd(s?.hinhThucKinhDoanh, soHieuXe, plate || dh?.bienSo),
         loaiChecker,
         baiXe,
       });
@@ -1109,8 +1115,8 @@ export async function dongBoChotDoanhThuSangDataChecker(
             : null,
         ghiChuGoc: hd.ghiChu ? String(hd.ghiChu).trim() : null,
         khachDoiTuong: hd.khachDoiTuong ? String(hd.khachDoiTuong).trim() : null,
-        loaiHinhHopTac: s?.loaiHinhHopTac || 'Xe Công ty',
-        hinhThucKinhDoanh: s?.hinhThucKinhDoanh || 'Taxi điện',
+        loaiHinhHopTac: htkdFallback.resolveLhht(s?.loaiHinhHopTac, hd.soTai || dh?.soHieu, dh?.bienSo || hd.bienKiemSoat),
+        hinhThucKinhDoanh: htkdFallback.resolveHtkd(s?.hinhThucKinhDoanh, hd.soTai || dh?.soHieu, dh?.bienSo || hd.bienKiemSoat),
         loaiChecker,
         baiXe,
       });
@@ -1219,8 +1225,8 @@ export async function dongBoChotDoanhThuSangDataChecker(
             .filter(Boolean)
             .join('\r\n') || null,
         loaiDichVu: app.loaiDichVu || null,
-        loaiHinhHopTac: s?.loaiHinhHopTac || 'Xe Công ty',
-        hinhThucKinhDoanh: s?.hinhThucKinhDoanh || 'Taxi điện',
+        loaiHinhHopTac: htkdFallback.resolveLhht(s?.loaiHinhHopTac, soHieuXe, app.bienKiemSoat || dh?.bienSo),
+        hinhThucKinhDoanh: htkdFallback.resolveHtkd(s?.hinhThucKinhDoanh, soHieuXe, app.bienKiemSoat || dh?.bienSo),
         loaiChecker,
         baiXe,
       });
@@ -1293,8 +1299,8 @@ export async function dongBoChotDoanhThuSangDataChecker(
         diemDonVnpay: vnp.diemDon || null,
         diemTraVnpay: vnp.diemTra || null,
         dichVu: vnp.dichVu || null,
-        loaiHinhHopTac: s?.loaiHinhHopTac || 'Xe Công ty',
-        hinhThucKinhDoanh: s?.hinhThucKinhDoanh || 'Taxi điện',
+        loaiHinhHopTac: htkdFallback.resolveLhht(s?.loaiHinhHopTac, soHieuXe, vnp.bienKiemSoat || dh?.bienSo),
+        hinhThucKinhDoanh: htkdFallback.resolveHtkd(s?.hinhThucKinhDoanh, soHieuXe, vnp.bienKiemSoat || dh?.bienSo),
         loaiChecker,
         baiXe,
       });
