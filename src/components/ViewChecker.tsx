@@ -77,6 +77,7 @@ import {
   FileSpreadsheet,
   Pin,
   ExternalLink,
+  Lock,
 } from 'lucide-react';
 import {
   CheckerTabType,
@@ -279,22 +280,36 @@ export function getCaKinhDoanhLabel(dateStr?: string | null): string {
   return `05:00 ${curStr} - 05:00 ${nextStr}`;
 }
 
-export function getYesterdayIsoDate(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+export function getYesterdayIsoDate(now: Date = new Date()): string {
+  const vnYesterdayMs = now.getTime() + 7 * 3600 * 1000 - 24 * 3600 * 1000;
+  const d = new Date(vnYesterdayMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
 
-export function getYesterdayFormattedVN(): string {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  const day = String(d.getDate()).padStart(2, '0');
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const y = d.getFullYear();
+export function getYesterdayFormattedVN(now: Date = new Date()): string {
+  const vnYesterdayMs = now.getTime() + 7 * 3600 * 1000 - 24 * 3600 * 1000;
+  const d = new Date(vnYesterdayMs);
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const y = d.getUTCFullYear();
   return `${day}/${m}/${y}`;
+}
+
+export function normalizeIsoDateYMD(dateStr?: string | null): string {
+  const s = String(dateStr || '').trim();
+  if (!s) return '';
+  const mIso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (mIso) {
+    return `${mIso[1]}-${mIso[2].padStart(2, '0')}-${mIso[3].padStart(2, '0')}`;
+  }
+  const mSlash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (mSlash) {
+    return `${mSlash[3]}-${mSlash[2].padStart(2, '0')}-${mSlash[1].padStart(2, '0')}`;
+  }
+  return s.slice(0, 10);
 }
 
 export function parseTimestampSafe(tStr?: string | null): number {
@@ -1881,6 +1896,9 @@ export default function ViewChecker({
   const [internalNgayDoiSoat, setInternalNgayDoiSoat] = useState(() => getYesterdayIsoDate());
   const ngayDoiSoat = ngayDoiSoatProp !== undefined ? ngayDoiSoatProp : internalNgayDoiSoat;
   const setNgayDoiSoat = onNgayDoiSoatChangeProp || setInternalNgayDoiSoat;
+  const allowedChotNgayIso = getYesterdayIsoDate();
+  const allowedChotNgayVN = formatDateOnlyVN(allowedChotNgayIso);
+  const isAllowedChotDoanhThuDate = normalizeIsoDateYMD(ngayDoiSoat) === allowedChotNgayIso;
   const [selectedLoaiCuoc, setSelectedLoaiCuoc] = useState('ALL');
   const [selectedTrangThaiDo, setSelectedTrangThaiDo] = useState('ALL');
   const [selectedTrangThaiCa, setSelectedTrangThaiCa] = useState('ALL');
@@ -3318,6 +3336,13 @@ export default function ViewChecker({
   // 1. Kiểm tra 2 công ty (CP Nam Thắng Rạch Giá & CP Nam Thắng Phú Quốc): nếu có row nào LOẠI HÌNH CHECKER là CHECKER mà chưa khai báo mục 34. ĐỘI XE thì chặn chốt doanh thu và mở popup khai báo ngay.
   // 2. Kiểm tra xem có xe CHECKER bị mất tín hiệu GPS hay không.
   const handleOpenChotDoanhThu = async () => {
+    const liveAllowedIso = getYesterdayIsoDate();
+    if (normalizeIsoDateYMD(ngayDoiSoat) !== liveAllowedIso) {
+      alert(
+        `❌ Chỉ cho phép chốt doanh thu ở ngày hôm qua (${formatDateOnlyVN(liveAllowedIso)}). Các ngày khác không được phép chốt lại!`
+      );
+      return;
+    }
     let candidateRows: TongHopDoanhThuRecord[] = [];
     const companyLabel = !isAdminUser
       ? (userCompanyName || (userAllowedKhuVucs?.length ? `Bãi xe: ${userAllowedKhuVucs.join(', ')}` : 'Công ty của bạn'))
@@ -3453,6 +3478,14 @@ export default function ViewChecker({
 
   // Xác nhận chốt doanh thu lên SQL
   const handleConfirmChotDoanhThu = async () => {
+    const liveAllowedIso = getYesterdayIsoDate();
+    if (normalizeIsoDateYMD(ngayDoiSoat) !== liveAllowedIso) {
+      setIsConfirmChotOpen(false);
+      alert(
+        `❌ Chỉ cho phép chốt doanh thu ở ngày hôm qua (${formatDateOnlyVN(liveAllowedIso)}). Các ngày khác không được phép chốt lại!`
+      );
+      return;
+    }
     const startMs = Date.now();
     const companyLabel = !isAdminUser
       ? (userCompanyName || (userAllowedKhuVucs?.length ? `Bãi xe: ${userAllowedKhuVucs.join(', ')}` : 'Công ty của bạn'))
@@ -8500,14 +8533,27 @@ export default function ViewChecker({
                 <button
                   type="button"
                   onClick={handleOpenChotDoanhThu}
-                  disabled={isCheckingGpsBeforeChot}
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white font-extrabold hover:bg-emerald-700 text-xs shadow-md transition-all duration-150 cursor-pointer active:scale-98 disabled:opacity-60"
-                  title="Chốt doanh thu ca ngày lên SQL Server & nạp vào 6 bảng data-checker"
+                  disabled={isCheckingGpsBeforeChot || !isAllowedChotDoanhThuDate}
+                  className={
+                    isAllowedChotDoanhThuDate
+                      ? 'flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white font-extrabold hover:bg-emerald-700 text-xs shadow-md transition-all duration-150 cursor-pointer active:scale-98 disabled:opacity-60'
+                      : 'flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-200 text-slate-500 border border-slate-300 font-extrabold text-xs transition-all duration-150 cursor-not-allowed'
+                  }
+                  title={
+                    isAllowedChotDoanhThuDate
+                      ? `Chốt doanh thu ca ngày ${allowedChotNgayVN} lên SQL Server & nạp vào 6 bảng data-checker`
+                      : `Chỉ cho phép chốt doanh thu ở ngày hôm qua (${allowedChotNgayVN}). Các ngày khác không được phép chốt lại.`
+                  }
                 >
                   {isCheckingGpsBeforeChot ? (
                     <>
                       <Loader2 size={15} className="animate-spin" />
                       <span className="tracking-wide uppercase font-heading">ĐANG KIỂM TRA GPS...</span>
+                    </>
+                  ) : !isAllowedChotDoanhThuDate ? (
+                    <>
+                      <Lock size={14} className="text-slate-400" />
+                      <span className="tracking-wide uppercase font-heading">CHỐT DOANH THU</span>
                     </>
                   ) : (
                     <>
@@ -9663,11 +9709,22 @@ export default function ViewChecker({
               <button
                 type="button"
                 onClick={handleOpenChotDoanhThu}
-                disabled={isCheckingGpsBeforeChot}
-                className="px-3 py-1 bg-emerald-600 text-white rounded font-bold hover:bg-emerald-700 transition shadow-2xs cursor-pointer text-[11px] flex items-center gap-1 disabled:opacity-60"
+                disabled={isCheckingGpsBeforeChot || !isAllowedChotDoanhThuDate}
+                className={
+                  isAllowedChotDoanhThuDate
+                    ? 'px-3 py-1 bg-emerald-600 text-white rounded font-bold hover:bg-emerald-700 transition shadow-2xs cursor-pointer text-[11px] flex items-center gap-1 disabled:opacity-60'
+                    : 'px-3 py-1 bg-slate-200 text-slate-500 border border-slate-300 rounded font-bold text-[11px] flex items-center gap-1 cursor-not-allowed'
+                }
+                title={
+                  isAllowedChotDoanhThuDate
+                    ? `Chốt doanh thu ca ngày ${allowedChotNgayVN}`
+                    : `Chỉ cho phép chốt doanh thu ở ngày hôm qua (${allowedChotNgayVN}). Các ngày khác không được phép chốt lại.`
+                }
               >
                 {isCheckingGpsBeforeChot ? (
                   <Loader2 size={12} className="animate-spin" />
+                ) : !isAllowedChotDoanhThuDate ? (
+                  <Lock size={12} />
                 ) : (
                   <Save size={12} />
                 )}
@@ -9689,18 +9746,23 @@ export default function ViewChecker({
               <div>
                 <strong>Số liệu cuốc khách đã chốt gần nhất (Lần #{thongTinChot.lanChot}):</strong>{' '}
                 <span className="text-emerald-800">
-                  Ngày {formatDateOnlyVN(ngayDoiSoat)} lúc {formatDateTimeVN(thongTinChot.thoiGianChot)} bởi <strong>{thongTinChot.nguoiChot || 'Admin'}</strong>. Tổng số <strong>{thongTinChot.tongCuoc}</strong> cuốc, Doanh thu thực thu: <strong>{formatCurrencyVN(thongTinChot.tongThucThu)}</strong>. (Bạn có thể import tệp mới để chốt lại, hệ thống sẽ tự động cập nhật lần chốt mới nhất).
+                  Ngày {formatDateOnlyVN(ngayDoiSoat)} lúc {formatDateTimeVN(thongTinChot.thoiGianChot)} bởi <strong>{thongTinChot.nguoiChot || 'Admin'}</strong>. Tổng số <strong>{thongTinChot.tongCuoc}</strong> cuốc, Doanh thu thực thu: <strong>{formatCurrencyVN(thongTinChot.tongThucThu)}</strong>.{' '}
+                  {isAllowedChotDoanhThuDate
+                    ? '(Bạn có thể import tệp mới để chốt lại trong ngày hôm nay cho ca hôm qua, hệ thống sẽ tự động cập nhật lần chốt mới nhất).'
+                    : `(Đã khóa chốt lại — chỉ cho phép chốt doanh thu ở ca ngày hôm qua ${allowedChotNgayVN}).`}
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsImportModalOpen(true)}
-              className="px-2.5 py-1 bg-white border border-emerald-300 rounded text-emerald-900 font-bold hover:bg-emerald-100 transition shadow-2xs shrink-0 cursor-pointer text-[11px] flex items-center gap-1"
-            >
-              <Upload size={12} />
-              <span>Import & Chốt Lại</span>
-            </button>
+            {isAllowedChotDoanhThuDate && (
+              <button
+                type="button"
+                onClick={() => setIsImportModalOpen(true)}
+                className="px-2.5 py-1 bg-white border border-emerald-300 rounded text-emerald-900 font-bold hover:bg-emerald-100 transition shadow-2xs shrink-0 cursor-pointer text-[11px] flex items-center gap-1"
+              >
+                <Upload size={12} />
+                <span>Import & Chốt Lại</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs flex-none">
@@ -16657,7 +16719,7 @@ export default function ViewChecker({
               <div className="bg-amber-50 rounded-xl p-3.5 border border-amber-200 text-xs text-amber-900 leading-relaxed flex items-start gap-2.5">
                 <Info size={18} className="text-amber-600 shrink-0 mt-0.5" />
                 <div>
-                  <strong>Quy tắc chốt doanh thu:</strong> Bạn có thể chốt nhiều lần trong ngày. Lần chốt này sẽ được ghi nhận là <strong>lần chốt gần nhất (mới nhất)</strong> cho ngày <strong>{formatDateOnlyVN(ngayDoiSoat)}</strong>.
+                  <strong>Quy tắc chốt doanh thu:</strong> Hệ thống chỉ cho phép chốt doanh thu ở ca ngày hôm qua (<strong>{allowedChotNgayVN}</strong>), các ngày khác không cho phép chốt lại. Lần chốt này sẽ được ghi nhận là <strong>lần chốt gần nhất (mới nhất)</strong> cho ngày <strong>{formatDateOnlyVN(ngayDoiSoat)}</strong>.
                   {(isAdminUser || userCongTyId === 2 || userCongTyId === 6) && (
                     <>
                       <br />

@@ -23,6 +23,29 @@ import sql from 'mssql';
 
 export const dynamic = 'force-dynamic';
 
+function getVietnamYesterdayIsoDate(now: Date = new Date()): string {
+  const vnYesterdayMs = now.getTime() + 7 * 3600 * 1000 - 24 * 3600 * 1000;
+  const d = new Date(vnYesterdayMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function normalizeIsoDateYMD(dateStr?: string | null): string {
+  const s = String(dateStr || '').trim();
+  if (!s) return '';
+  const mIso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (mIso) {
+    return `${mIso[1]}-${mIso[2].padStart(2, '0')}-${mIso[3].padStart(2, '0')}`;
+  }
+  const mSlash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (mSlash) {
+    return `${mSlash[3]}-${mSlash[2].padStart(2, '0')}-${mSlash[1].padStart(2, '0')}`;
+  }
+  return s.slice(0, 10);
+}
+
 let lichSuChotCongTyColEnsured = false;
 async function ensureLichSuChotCongTyIdColumn(pool: sql.ConnectionPool): Promise<boolean> {
   if (lichSuChotCongTyColEnsured) return true;
@@ -575,6 +598,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Thiếu ngày đối soát' },
         { status: 400 }
+      );
+    }
+
+    // QUY TẮC KHÓA NGÀY CHỐT: Chỉ cho phép chốt doanh thu ở ca ngày hôm qua (today - 1 theo giờ Việt Nam UTC+7).
+    // Tất cả các ngày khác (< today - 1 hoặc >= today) đều không được phép chốt hoặc chốt lại.
+    const normalizedNgay = normalizeIsoDateYMD(ngay);
+    const allowedYesterdayIso = getVietnamYesterdayIsoDate();
+    if (!normalizedNgay || normalizedNgay !== allowedYesterdayIso) {
+      const [ay, am, ad] = allowedYesterdayIso.split('-');
+      const allowedYesterdayVN = `${ad}/${am}/${ay}`;
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Chỉ cho phép chốt doanh thu ở ngày hôm qua (${allowedYesterdayVN}). Các ngày khác không được phép chốt lại!`,
+        },
+        { status: 403 }
       );
     }
 
