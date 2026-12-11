@@ -423,6 +423,21 @@ export interface CuocXeAppRecord {
   cuocXeTu?: string | null;
   loaiChecker?: 'Checker' | 'Không Checker' | string | null;
   loaiHinhChecker?: string | null;
+  nghiGianLan?: {
+    id: number;
+    level: 'HIGH' | 'MEDIUM';
+    reasons: string[];
+    shortBadges: string[];
+    durationSec: number | null;
+    durationMin: number | null;
+    avgSpeedKmh: number | null;
+    repeatPhoneDay: number;
+    repeatPhone7d: number;
+    repeatPhoneDiscount7d: number;
+    isSelfPhone: boolean;
+    dhTimeDiffMin: number | null;
+    windowDhKm: number | null;
+  } | null;
 }
 
 export interface CuocXeVnpayRecord {
@@ -486,6 +501,21 @@ export interface CuocXeVnpayRecord {
   doanhThu?: number;
   loaiChecker?: 'Checker' | 'Không Checker' | string | null;
   loaiHinhChecker?: string | null;
+  nghiGianLan?: {
+    id: number;
+    level: 'HIGH' | 'MEDIUM';
+    reasons: string[];
+    shortBadges: string[];
+    durationSec: number | null;
+    durationMin: number | null;
+    avgSpeedKmh: number | null;
+    repeatPhoneDay: number;
+    repeatPhone7d: number;
+    repeatPhoneDiscount7d: number;
+    isSelfPhone: boolean;
+    dhTimeDiffMin: number | null;
+    windowDhKm: number | null;
+  } | null;
 }
 
 export interface CuocXeXanhSmRecord {
@@ -557,6 +587,21 @@ export interface CuocXeXanhSmRecord {
   kmGsm?: number;
   loaiChecker?: 'Checker' | 'Không Checker' | string | null;
   loaiHinhChecker?: string | null;
+  nghiGianLan?: {
+    id: number;
+    level: 'HIGH' | 'MEDIUM';
+    reasons: string[];
+    shortBadges: string[];
+    durationSec: number | null;
+    durationMin: number | null;
+    avgSpeedKmh: number | null;
+    repeatPhoneDay: number;
+    repeatPhone7d: number;
+    repeatPhoneDiscount7d: number;
+    isSelfPhone: boolean;
+    dhTimeDiffMin: number | null;
+    windowDhKm: number | null;
+  } | null;
 }
 
 export interface TongHopDoanhThuRecord {
@@ -748,6 +793,7 @@ export interface CheckerSummaryStats {
   soCuocDaChuyenDi?: number;  // Số cuốc chung đã chuyển sang ca sau do qua 5h
   soCuocKhopDongHo?: number;       // Số cuốc Xanh SM đã khớp cuốc đồng hồ
   soCuocChuaDo?: number;           // Số cuốc Xanh SM chưa khớp cuốc đồng hồ
+  soCuocNghiGianLan?: number;      // Số cuốc Xanh SM có dấu hiệu nghi vấn gian lận khuyến mãi
   soCuocVuotNguongKm?: number;     // Số cuốc Xanh SM có chênh lệch KM vượt mức cho phép (thu theo ĐH)
   tongTienKhuyenMai?: number;      // Tổng tiền khuyến mãi app khách hàng tài trợ
   soCuocTrongNguongKm?: number;    // Số cuốc Xanh SM có chênh lệch KM trong mức cho phép (thu theo App)

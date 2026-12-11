@@ -4,6 +4,7 @@ import { getAuthenticatedUser } from '@/lib/auth';
 import sql from 'mssql';
 import { invalidateShiftWorksCache } from '@/lib/phieuCheckerCache';
 import { invalidateCheckerCache } from '@/lib/checkerCache';
+import { invalidateXanhSmFraudCache } from '@/lib/xanhSmFraudDetector';
 
 export const dynamic = 'force-dynamic';
 
@@ -397,6 +398,7 @@ export async function POST(request: NextRequest) {
     // Tự động xóa cache của Checker & Phiếu Checker để khi chuyển tab / tải lại không bị dữ liệu cũ
     invalidateCheckerCache();
     invalidateShiftWorksCache();
+    invalidateXanhSmFraudCache();
 
     return NextResponse.json({
       success: true,

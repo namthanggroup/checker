@@ -24,6 +24,7 @@ import {
 } from '@/lib/checkerCache';
 import { invalidateShiftWorksCache } from '@/lib/phieuCheckerCache';
 import { getVehicleHtkdFallbackLookup } from '@/lib/vehicleHtkdFallback';
+import { getShiftXanhSmFraudMap } from '@/lib/xanhSmFraudDetector';
 import {
   normalizeDriverCode,
   normalizeDriverDisplayText,
@@ -3596,6 +3597,12 @@ export async function GET(request: NextRequest) {
       const baseConditions = [...conditions];
       const baseWhereClause = baseConditions.join(' AND ');
 
+      // Phát hiện danh sách ID nghi vấn gian lận KM trong ca (có cache 20s cực nhanh)
+      const fraudMap = normalizedNgay
+        ? await getShiftXanhSmFraudMap(pool, normalizedNgay)
+        : new Map();
+      const fraudIdsList = Array.from(fraudMap.keys()).filter((id) => Number.isFinite(id) && id > 0);
+
       // 2. Điều kiện lọc dữ liệu (Filter conditions): thêm trangThaiDo để lọc bảng hiển thị và phân trang
       const filterConditions = [...conditions];
       if (trangThaiDo && trangThaiDo !== 'ALL') {
@@ -3613,6 +3620,12 @@ export async function GET(request: NextRequest) {
           filterConditions.push(normalizedNgay ? 'ISNULL(x.isQua5h, 0) = 1 AND x.caDoiSoat = @ngay AND ISNULL(x.isHuy, 0) = 0' : 'ISNULL(x.isQua5h, 0) = 1 AND ISNULL(x.isHuy, 0) = 0');
         } else if (trangThaiDo === 'DA_CHUYEN_DI') {
           filterConditions.push(normalizedNgay ? 'ISNULL(x.isQua5h, 0) = 1 AND x.ngayGoc = @ngay AND x.caDoiSoat <> @ngay' : 'ISNULL(x.isQua5h, 0) = 1 AND x.ngayGoc IS NOT NULL AND x.caDoiSoat <> x.ngayGoc');
+        } else if (trangThaiDo === 'NGHI_GIAN_LAN') {
+          if (fraudIdsList.length > 0) {
+            filterConditions.push(`x.id IN (${fraudIdsList.join(',')}) AND ISNULL(x.isHuy, 0) = 0`);
+          } else {
+            filterConditions.push('1=0');
+          }
         }
       }
 
@@ -3674,6 +3687,15 @@ export async function GET(request: NextRequest) {
               FROM [checker-namthang].[dbo].[duLieuCuocXanhSm] x WITH (NOLOCK)
               WHERE ${baseWhereClause}
             ) t
+          `)
+        : Promise.resolve(null);
+      const fraudCountPromise = (!isExport && fraudIdsList.length > 0)
+        ? cloneRequest(pool, countReq).query(`
+            SELECT COUNT(*) AS soCuocNghiGianLan
+            FROM [checker-namthang].[dbo].[duLieuCuocXanhSm] x WITH (NOLOCK)
+            WHERE ${baseWhereClause}
+              AND ISNULL(x.isHuy, 0) = 0
+              AND x.id IN (${fraudIdsList.join(',')})
           `)
         : Promise.resolve(null);
 
@@ -4228,16 +4250,18 @@ export async function GET(request: NextRequest) {
         DROP TABLE #XsmShifts;
       `;
       const userAllowedRegions = (auth && !auth.isAdmin) ? (auth.allowedKhuVucs || []) : null;
-      const [countRes, filterCountRes, checkerCountRes, dataRes, khongCheckerSet] = await Promise.all([
+      const [countRes, filterCountRes, checkerCountRes, fraudCountRes, dataRes, khongCheckerSet] = await Promise.all([
         countPromise,
         filterCountPromise,
         checkerCountPromise,
+        fraudCountPromise,
         dataReq.query(dataSql),
         getKhongCheckerSet(pool, viewerCongTyId, normalizedNgay),
       ]);
 
       const countRow = countRes?.recordset?.[0] || {};
       const checkerCounts = checkerCountRes?.recordset?.[0] || {};
+      const soCuocNghiGianLan = Number(fraudCountRes?.recordset?.[0]?.soCuocNghiGianLan || 0);
       let total = countRow.tongCuoc || 0;
       if (!isExport && filterCountRes) {
         total = filterCountRes.recordset?.[0]?.filteredTotal || 0;
@@ -4265,6 +4289,7 @@ export async function GET(request: NextRequest) {
         tongVeViGsmApDung: countRow.tongVeViGsmApDung || 0,
         soCuocChecker: checkerCounts.soCuocChecker || 0,
         soCuocKhongChecker: checkerCounts.soCuocKhongChecker || 0,
+        soCuocNghiGianLan,
       };
 
       const formattedData = dataRes.recordset.map((r: any) => {
@@ -4354,6 +4379,7 @@ export async function GET(request: NextRequest) {
             khuVucGoc: rawKhuVuc || r.khuVuc,
             khuVuc: isAllowed ? resolvedRegion : 'Khu vực khác',
             isKhuVucKhac: !isAllowed,
+            nghiGianLan: (!r.isHuy && fraudMap.get(Number(r.id))) || null,
           };
         }
 
@@ -4384,6 +4410,7 @@ export async function GET(request: NextRequest) {
           khuVucGoc: rawKhuVuc || r.khuVuc,
           khuVuc: resolvedRegion || rawKhuVuc || r.khuVuc,
           isKhuVucKhac: false,
+          nghiGianLan: (!r.isHuy && fraudMap.get(Number(r.id))) || null,
         };
       });
 

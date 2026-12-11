@@ -118,6 +118,7 @@ import GanCuocDongHoVaoAppModal from './GanCuocDongHoVaoAppModal';
 import GanCuocDongHoVaoVnpayModal from './GanCuocDongHoVaoVnpayModal';
 import CheckerManualTripModal, { ManualCreatableTab } from './CheckerManualTripModal';
 import TongHopPhieuV2Controls, { buildQuickSlipV2UrlForTongHopRow } from './TongHopPhieuV2Controls';
+import XanhSmFraudControlModal from './XanhSmFraudControlModal';
 
 interface SortThProps {
   sortKey: string;
@@ -1488,6 +1489,8 @@ export default function ViewChecker({
 
   // Quản lý gán trạng thái hủy cuốc / khôi phục (Hợp đồng, Xanh SM, App KH, VNPAY)
   const [isCancellingTrip, setIsCancellingTrip] = useState(false);
+  const [isXanhSmFraudModalOpen, setIsXanhSmFraudModalOpen] = useState(false);
+  const [fraudModalRefreshKey, setFraudModalRefreshKey] = useState(0);
 
   // Modal xác nhận hủy cuốc xe / hợp đồng (bắt buộc nhập lý do/ghi chú hủy)
   const [huyCuocModal, setHuyCuocModal] = useState<{
@@ -1560,7 +1563,10 @@ export default function ViewChecker({
 
       // Bỏ chọn các mục tương ứng
       if (tab === 'hop-dong-tour') setSelectedHopDongIds([]);
-      else if (tab === 'cuoc-xe-xanh-sm') setSelectedXanhSmIds([]);
+      else if (tab === 'cuoc-xe-xanh-sm') {
+        setSelectedXanhSmIds([]);
+        setFraudModalRefreshKey((k) => k + 1);
+      }
       else if (tab === 'cuoc-xe-app') setSelectedAppIds([]);
       else if (tab === 'cuoc-xe-vnpay') setSelectedVnpayIds([]);
 
@@ -8319,6 +8325,19 @@ export default function ViewChecker({
                       )}
                       <span>{isSyncingXanhSmAli ? 'Đang quét Ali...' : 'Đồng Bộ Từ Ali'}</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsXanhSmFraudModalOpen(true)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-extrabold text-xs shadow-xs transition cursor-pointer active:scale-98"
+                      title="Mở bảng phân tích & xuất báo cáo Excel kiểm soát các cuốc Xanh SM nghi vấn gian lận khuyến mãi (tốc độ ảo, đặt dài đi ngắn, SĐT người quen đặt lặp lại...)"
+                    >
+                      <ShieldAlert size={13} />
+                      <span>
+                        Báo Cáo Kiểm Soát KM
+                        {(stats.soCuocNghiGianLan || 0) > 0 ? ` (${stats.soCuocNghiGianLan})` : ''}
+                      </span>
+                    </button>
                   </>
                 )}
 
@@ -9456,6 +9475,29 @@ export default function ViewChecker({
                       <Ban size={11} />
                       <span>Đã hủy ({stats.soCuocDaHuy || 0})</span>
                     </button>
+
+                    {activeTab === 'cuoc-xe-xanh-sm' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTrangThaiDo(
+                            selectedTrangThaiDo === 'NGHI_GIAN_LAN' ? 'ALL' : 'NGHI_GIAN_LAN'
+                          );
+                          setPage(1);
+                        }}
+                        className={`px-2.5 py-1 rounded-md font-bold transition cursor-pointer text-[11px] flex items-center gap-1 ml-0.5 border ${
+                          selectedTrangThaiDo === 'NGHI_GIAN_LAN'
+                            ? 'bg-red-700 text-white border-red-800 shadow-xs'
+                            : (stats.soCuocNghiGianLan || 0) > 0
+                            ? 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                        title="Cảnh báo các cuốc Xanh SM có dấu hiệu nghi vấn gian lận khuyến mãi (tốc độ ảo, KM App >> KM ĐH, lệch khung giờ ĐH hoặc trùng SĐT đặt hộ lặp lại)"
+                      >
+                        <ShieldAlert size={11} className={selectedTrangThaiDo === 'NGHI_GIAN_LAN' ? 'text-white' : 'text-rose-600'} />
+                        <span>Nghi vấn gian lận KM ({stats.soCuocNghiGianLan || 0})</span>
+                      </button>
+                    )}
                   </>
                 );
               })()}
@@ -14276,7 +14318,18 @@ export default function ViewChecker({
                   const isResetThamChieu = Boolean(isHuyDon || isChuyenQuaCaKhac || isKhongDuocGanId);
 
                   return (
-                    <tr key={r.id || r.orderId || idx} className={`hover:bg-slate-50/80 transition-colors ${r.isHuy ? 'bg-rose-50/30' : ''}`}>
+                    <tr
+                      key={r.id || r.orderId || idx}
+                      className={`hover:bg-slate-50/80 transition-colors ${
+                        r.isHuy
+                          ? 'bg-rose-50/30'
+                          : r.nghiGianLan?.level === 'HIGH'
+                          ? 'bg-rose-50/45'
+                          : r.nghiGianLan?.level === 'MEDIUM'
+                          ? 'bg-amber-50/35'
+                          : ''
+                      }`}
+                    >
                       <td className="py-2 px-2.5 whitespace-nowrap text-center w-8 bg-slate-50 border-r border-slate-200">
                         <input
                           type="checkbox"
@@ -14406,6 +14459,26 @@ export default function ViewChecker({
                             >
                               <Ban size={13} />
                             </button>
+                          </div>
+                        )}
+                        {!r.isHuy && r.nghiGianLan && (
+                          <div
+                            className="mt-1 flex flex-wrap items-center justify-center gap-1"
+                            title={`⚠️ CẢNH BÁO NGHI VẤN GIAN LẬN KM:\n• ${r.nghiGianLan.reasons.join('\n• ')}`}
+                          >
+                            {r.nghiGianLan.shortBadges.map((b, bi) => (
+                              <span
+                                key={bi}
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-extrabold border shadow-2xs ${
+                                  r.nghiGianLan?.level === 'HIGH'
+                                    ? 'bg-rose-600 text-white border-rose-700'
+                                    : 'bg-amber-100 text-amber-950 border-amber-400'
+                                }`}
+                              >
+                                <AlertTriangle size={9} className="shrink-0" />
+                                <span>{b}</span>
+                              </span>
+                            ))}
                           </div>
                         )}
                       </td>
@@ -17500,6 +17573,24 @@ export default function ViewChecker({
         ngayDoiSoat={ngayDoiSoat}
       />
 
+      {/* Modal Báo Cáo Kiểm Soát & Cảnh Báo Gian Lận Khuyến Mãi Xanh SM */}
+      <XanhSmFraudControlModal
+        isOpen={isXanhSmFraudModalOpen}
+        onClose={() => setIsXanhSmFraudModalOpen(false)}
+        defaultNgay={ngayDoiSoat}
+        defaultKhuVuc={selectedKhuVuc}
+        khuVucOptions={khuVucs}
+        currentUserId={currentUser?.id}
+        refreshKey={fraudModalRefreshKey}
+        onOpenRouteMap={(ordId, rec) => {
+          setXanhSmLoTrinhOrderId(ordId);
+          setXanhSmLoTrinhRecord(rec as any);
+        }}
+        onRequestCancelTrip={(tripId) => {
+          handleHuyCuoc('cuoc-xe-xanh-sm', tripId, 'cancel');
+        }}
+      />
+
       {/* Modal Chuyển Quá 5h / Chuyển Ca chung cho các loại cuốc */}
       {genericQua5hModal && genericQua5hModal.isOpen && (
         <ChuyenQua5hModal
@@ -20044,7 +20135,7 @@ export default function ViewChecker({
 
       {/* Modal Xác nhận Hủy Cuốc Xe / Hợp Đồng (Bắt buộc nhập lý do hủy) */}
       {huyCuocModal && huyCuocModal.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden flex flex-col animate-in zoom-in-95 duration-150">
             {/* Header */}
             <div className="px-5 py-4 text-white flex items-center justify-between bg-gradient-to-r from-rose-600 via-rose-700 to-red-700">
