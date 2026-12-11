@@ -74,6 +74,9 @@ export default function GanCuocDongHoVaoAppModal({ isOpen, onClose, appRecord, o
   const [nguongChoPhep, setNguongChoPhep] = useState<number>(0.5);
   const [chuoiChoPhep, setChuoiChoPhep] = useState<string>('0.5 km');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [showCancelPrompt, setShowCancelPrompt] = useState(false);
+  const [cancelNoteInput, setCancelNoteInput] = useState('');
+  const [cancelNoteError, setCancelNoteError] = useState('');
 
   // Hover tooltip state cho hợp đồng đã gán
   const [hoveredHd, setHoveredHd] = useState<{
@@ -152,6 +155,9 @@ export default function GanCuocDongHoVaoAppModal({ isOpen, onClose, appRecord, o
       setSearchQuery('');
       setSearchAllTrips(false);
       setMessage(null);
+      setShowCancelPrompt(false);
+      setCancelNoteInput('');
+      setCancelNoteError('');
       fetchCandidateTrips('', false);
     }
   }, [isOpen, appId]);
@@ -312,16 +318,18 @@ export default function GanCuocDongHoVaoAppModal({ isOpen, onClose, appRecord, o
   const handleToggleHuyApp = async () => {
     if (!appRecord || !appId) return;
     const isCancel = !appRecord.isHuy;
-    const actionText = isCancel ? 'HỦY' : 'KHÔI PHỤC';
-    const confirmMsg = isCancel
-      ? `Bạn có chắc chắn muốn HỦY cuốc App #${maCuoc}?\n\nLưu ý: Khi hủy, doanh thu cuốc sẽ về 0 và tự động gỡ bỏ liên kết với cuốc xe đồng hồ.`
-      : `Bạn có chắc chắn muốn KHÔI PHỤC cuốc App #${maCuoc}?`;
+    if (isCancel) {
+      setCancelNoteInput('');
+      setCancelNoteError('');
+      setShowCancelPrompt(true);
+      return;
+    }
 
     const ok = await confirm({
-      title: `${actionText} cuốc App #${maCuoc}`,
-      message: confirmMsg,
-      confirmLabel: actionText,
-      variant: isCancel ? 'danger' : 'warning',
+      title: `KHÔI PHỤC cuốc App #${maCuoc}`,
+      message: `Bạn có chắc chắn muốn KHÔI PHỤC cuốc App #${maCuoc}?`,
+      confirmLabel: 'KHÔI PHỤC',
+      variant: 'warning',
     });
     if (!ok) return;
 
@@ -334,19 +342,65 @@ export default function GanCuocDongHoVaoAppModal({ isOpen, onClose, appRecord, o
         body: JSON.stringify({
           tab: 'cuoc-xe-app',
           ids: [appId],
-          action: isCancel ? 'cancel' : 'restore',
-          lyDoHuy: isCancel ? 'Người dùng thao tác hủy trên popup' : null,
+          action: 'restore',
+          lyDoHuy: null,
         }),
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.error || `Không thể ${actionText.toLowerCase()} cuốc`);
+        throw new Error(data.error || 'Không thể khôi phục cuốc');
       }
 
       setMessage({
         type: 'success',
-        text: `Đã ${actionText.toLowerCase()} cuốc App thành công!`
+        text: 'Đã khôi phục cuốc App thành công!'
+      });
+
+      setTimeout(() => {
+        onSuccess();
+        onClose();
+      }, 700);
+    } catch (err: any) {
+      console.error('Lỗi khi khôi phục cuốc App:', err);
+      setMessage({ type: 'error', text: err?.message || 'Không thể khôi phục cuốc' });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleConfirmCancelWithNote = async () => {
+    if (!appRecord || !appId) return;
+    const trimmed = cancelNoteInput.trim();
+    if (!trimmed) {
+      setCancelNoteError('Vui lòng nhập lý do/ghi chú trước khi xác nhận hủy cuốc App!');
+      return;
+    }
+
+    try {
+      setActionLoading(true);
+      setCancelNoteError('');
+      setMessage(null);
+      const res = await fetch('/api/checker/huy-cuoc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tab: 'cuoc-xe-app',
+          ids: [appId],
+          action: 'cancel',
+          lyDoHuy: trimmed,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Không thể hủy cuốc App');
+      }
+
+      setShowCancelPrompt(false);
+      setMessage({
+        type: 'success',
+        text: 'Đã hủy cuốc App và lưu ghi chú thành công!',
       });
 
       setTimeout(() => {
@@ -355,7 +409,7 @@ export default function GanCuocDongHoVaoAppModal({ isOpen, onClose, appRecord, o
       }, 700);
     } catch (err: any) {
       console.error('Lỗi khi thao tác hủy cuốc App:', err);
-      setMessage({ type: 'error', text: err?.message || 'Không thể thao tác hủy cuốc' });
+      setCancelNoteError(err?.message || 'Không thể thao tác hủy cuốc');
     } finally {
       setActionLoading(false);
     }
@@ -1071,6 +1125,135 @@ export default function GanCuocDongHoVaoAppModal({ isOpen, onClose, appRecord, o
           </div>
         </div>
       </div>
+
+      {/* Popup bắt buộc nhập lý do/ghi chú khi Hủy Cuốc App */}
+      {showCancelPrompt && (
+        <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden flex flex-col animate-in zoom-in-95 duration-150">
+            <div className="px-5 py-4 text-white flex items-center justify-between bg-gradient-to-r from-rose-600 via-rose-700 to-red-700">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shadow-inner">
+                  <Ban size={20} className="text-white" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm font-heading">
+                    Xác Nhận Hủy Cuốc App KH (#{maCuoc})
+                  </h3>
+                  <div className="text-[11px] text-white/85">
+                    Doanh thu về 0 đ, tự động gỡ liên kết đồng hồ &amp; lưu ghi chú vào Mục 12
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCancelPrompt(false)}
+                disabled={actionLoading}
+                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="p-3 rounded-xl border bg-rose-50 border-rose-200 text-rose-950 space-y-1">
+                <p className="font-bold text-rose-950 flex items-center gap-1.5">
+                  <AlertCircle size={14} className="text-rose-600 shrink-0" />
+                  <span>Quy định bắt buộc khi hủy cuốc App:</span>
+                </p>
+                <p className="text-[11px] text-rose-900 leading-relaxed">
+                  • Hệ thống sẽ tự động gỡ bỏ liên kết với cuốc đồng hồ và đưa doanh thu cuốc App này về 0 đ.
+                </p>
+                <p className="text-[11px] text-rose-900 leading-relaxed">
+                  • <strong>Bắt buộc phải nhập lý do/ghi chú hủy</strong>. Ghi chú này sẽ tự động xuất hiện tại <strong>Mục 12. GHI CHÚ</strong> trong bảng <strong>Tổng Hợp DT</strong>.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                  Gợi ý lý do nhanh:
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Khách hủy chuyến',
+                    'Trùng cuốc xe',
+                    'Khách đi phương tiện khác',
+                    'Sai thông tin cuốc xe',
+                    'Khách không liên lạc được',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setCancelNoteInput(preset);
+                        setCancelNoteError('');
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-800 text-[11px] font-semibold text-slate-700 transition cursor-pointer"
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center justify-between">
+                  <span>
+                    Lý do / Ghi chú hủy <span className="text-rose-600 font-black">* (Bắt buộc)</span>
+                  </span>
+                  <span className="text-[10.5px] font-normal text-slate-500">
+                    Xuất hiện ở Mục 12 (Tổng Hợp DT)
+                  </span>
+                </label>
+                <textarea
+                  rows={3}
+                  autoFocus
+                  value={cancelNoteInput}
+                  onChange={(e) => {
+                    setCancelNoteInput(e.target.value);
+                    setCancelNoteError('');
+                  }}
+                  placeholder="Nhập chi tiết lý do hủy cuốc App..."
+                  className={`w-full px-3 py-2 text-xs rounded-xl border bg-slate-50 focus:bg-white focus:outline-none transition resize-none ${
+                    cancelNoteError
+                      ? 'border-rose-500 ring-2 ring-rose-500/20'
+                      : 'border-slate-300 focus:border-rose-500 focus:ring-1 focus:ring-rose-500'
+                  }`}
+                />
+                {cancelNoteError && (
+                  <p className="text-[11px] text-rose-600 font-bold mt-1 flex items-center gap-1">
+                    <AlertCircle size={12} className="shrink-0" />
+                    <span>{cancelNoteError}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowCancelPrompt(false)}
+                disabled={actionLoading}
+                className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-white text-slate-700 font-medium transition cursor-pointer text-xs"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                disabled={actionLoading || !cancelNoteInput.trim()}
+                onClick={handleConfirmCancelWithNote}
+                className={`px-5 py-2 rounded-xl text-white font-bold transition cursor-pointer text-xs flex items-center gap-1.5 shadow-sm ${
+                  !cancelNoteInput.trim() || actionLoading
+                    ? 'bg-rose-300 cursor-not-allowed'
+                    : 'bg-rose-700 hover:bg-rose-800'
+                }`}
+              >
+                <Ban size={13} />
+                <span>{actionLoading ? 'Đang xử lý hủy...' : 'Xác Nhận Hủy Cuốc App'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Floating Tooltip hiển thị thông tin hợp đồng khi hover */}
       <AssignedHopDongTooltip
