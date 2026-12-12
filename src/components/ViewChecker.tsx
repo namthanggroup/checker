@@ -4955,7 +4955,7 @@ export default function ViewChecker({
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([vnpHeaders, ...vnpRows]), 'VNPAY');
 
       // =========================================================================
-      // SHEET 3: XANH SM (25 cột: A -> Y)
+      // SHEET 3: XANH SM (26 cột: A -> Z)
       // =========================================================================
       const xsmHeaders = [
         'Order ID',
@@ -4983,6 +4983,7 @@ export default function ViewChecker({
         'KHUYẾN MÃI',
         'TIP',
         'TIỀN VỀ VÍ',
+        'LOẠI CHECKER',
       ];
 
       const xsmRows = xsmList.map((r) => {
@@ -5036,6 +5037,19 @@ export default function ViewChecker({
           ? totalPay
           : 0;
 
+        const cleanXsmBks = String(r.driverVehiclePlate || r.bienKiemSoat || '')
+          .replace(/[-.\s]/g, '')
+          .toUpperCase();
+        const cleanXsmSoTai = String(r.soTai || '')
+          .replace(/[-.\s]/g, '')
+          .toUpperCase();
+        const isKhongCheckerXsm =
+          String(r.loaiChecker || '').trim().toUpperCase() === 'KHÔNG CHECKER' ||
+          String(r.loaiHinhChecker || '').trim().toUpperCase() === 'KHÔNG CHECKER' ||
+          (cleanXsmBks !== '' && khongCheckerSet.has(cleanXsmBks)) ||
+          (cleanXsmSoTai !== '' && khongCheckerSet.has(cleanXsmSoTai));
+        const loaiCheckerXsm = isKhongCheckerXsm ? 'Không Checker' : 'Checker';
+
         return [
           r.orderId || r.maCuocGsm || '',
           r.customerPhoneNumber || '',
@@ -5062,6 +5076,7 @@ export default function ViewChecker({
           khuyenMai,
           tipApDung,
           tienVeVi,
+          loaiCheckerXsm,
         ];
       });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([xsmHeaders, ...xsmRows]), 'XANH SM');
