@@ -247,8 +247,10 @@ export async function getShiftWorksList(
     }
   }
 
+  const isStrictDriverMonthRevShift = normalizedCa >= '2026-12-13';
   const monthRevByDriver = new Map<string, number>();
   const monthRevByVehicle = new Map<string, number>();
+  const monthRevByUnassignedVehicle = new Map<string, number>();
 
   const [allRows, monthRevRows, companyConfigs, ckRows] = await Promise.all([
     getTongHopDoanhThuRows(pool, {
@@ -279,6 +281,7 @@ export async function getShiftWorksList(
           const qRes = await qReq.query(`
             SELECT 
               ISNULL(maNhanVien, '') AS maNhanVien,
+              ISNULL(hoTen, '') AS hoTen,
               ISNULL(soTai, '') AS soTai,
               ISNULL(bienKiemSoat, '') AS bienKiemSoat,
               SUM(ISNULL(doanhThu, 0)) AS tongDoanhThuThang
@@ -286,7 +289,7 @@ export async function getShiftWorksList(
             WHERE thoiGianTao >= @dauThang AND thoiGianTao <= @ngayTru1
               AND (loaiChecker IS NULL OR loaiChecker = 'CHECKER')
               ${ctyFilter}
-            GROUP BY maNhanVien, soTai, bienKiemSoat
+            GROUP BY maNhanVien, hoTen, soTai, bienKiemSoat
           `);
           return qRes.recordset || [];
         } catch (err: any) {
@@ -329,15 +332,22 @@ export async function getShiftWorksList(
 
   monthRevRows.forEach((row: any) => {
     const val = Number(row.tongDoanhThuThang || 0);
-    if (row.maNhanVien) {
-      const k = normalizeDriverCode(row.maNhanVien);
-      if (k) {
-        monthRevByDriver.set(k, (monthRevByDriver.get(k) || 0) + val);
-      }
+    const rawDriverCode = isStrictDriverMonthRevShift
+      ? row.maNhanVien || extractMaNhanVienFromText(row.hoTen)
+      : row.maNhanVien;
+    const normDrvCode = rawDriverCode ? normalizeDriverCode(rawDriverCode) : '';
+    if (normDrvCode) {
+      monthRevByDriver.set(normDrvCode, (monthRevByDriver.get(normDrvCode) || 0) + val);
     }
     if (row.soTai) {
       const k = String(row.soTai).trim().toUpperCase();
       monthRevByVehicle.set(k, (monthRevByVehicle.get(k) || 0) + val);
+      if (!normDrvCode) {
+        monthRevByUnassignedVehicle.set(
+          k,
+          (monthRevByUnassignedVehicle.get(k) || 0) + val
+        );
+      }
     }
   });
 
@@ -443,10 +453,20 @@ export async function getShiftWorksList(
     const soTai = (r.soHieu || '').trim().toUpperCase();
 
     let dtThangTruoc = 0;
-    if (maNV && monthRevByDriver.has(maNV)) {
-      dtThangTruoc = monthRevByDriver.get(maNV) || 0;
-    } else if (soTai && monthRevByVehicle.has(soTai)) {
-      dtThangTruoc = monthRevByVehicle.get(soTai) || 0;
+    if (isStrictDriverMonthRevShift) {
+      // Từ ca 13/12/2026: Khi đã xác định được Mã NV của lái xe thì CHỈ lấy doanh thu lũy kế của chính Mã NV đó
+      // (nếu lái xe mới lên ca ngày đầu tiên trong tháng -> 0 đ, tuyệt đối không lấy nhầm doanh thu xe do tài xế cũ chạy)
+      if (maNV) {
+        dtThangTruoc = monthRevByDriver.get(maNV) || 0;
+      } else if (soTai && monthRevByUnassignedVehicle.has(soTai)) {
+        dtThangTruoc = monthRevByUnassignedVehicle.get(soTai) || 0;
+      }
+    } else {
+      if (maNV && monthRevByDriver.has(maNV)) {
+        dtThangTruoc = monthRevByDriver.get(maNV) || 0;
+      } else if (soTai && monthRevByVehicle.has(soTai)) {
+        dtThangTruoc = monthRevByVehicle.get(soTai) || 0;
+      }
     }
     const dtNgay = Number(r.doanhThuThucTe || 0);
     const dtThang = dtThangTruoc + dtNgay;
