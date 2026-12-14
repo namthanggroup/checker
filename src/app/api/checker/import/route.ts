@@ -3094,73 +3094,144 @@ export async function DELETE(request: NextRequest) {
       });
     }
 
-    // Tab so-lieu-cuoc-khach: Xóa toàn bộ số liệu cuốc khách chốt, lịch sử chốt và kết quả đối soát
+    // Tab so-lieu-cuoc-khach: Xóa toàn bộ số liệu cuốc khách rà soát (staging), lịch sử chốt (nếu trong ca được phép chốt) và kết quả đối soát theo đúng phạm vi công ty
     if (tab === 'so-lieu-cuoc-khach') {
       const delReq = pool.request();
       delReq.input('caDoiSoat', sql.VarChar(20), normalizedNgay || null);
       const authFilter = setupAuthParams(delReq, '');
 
-      let authChotWhere = '';
-      if (auth && !auth.isAdmin && auth.congTyId) {
-        delReq.input('authHoTen', sql.NVarChar, auth.user?.hoTen || '');
-        delReq.input('authTenDangNhap', sql.NVarChar, auth.user?.tenDangNhap || '');
-        delReq.input('authChotCongTyId', sql.Int, auth.congTyId);
-        authChotWhere = ` AND (l.nguoiChot = @authHoTen OR l.nguoiChot = @authTenDangNhap OR l.nguoiChot IN (SELECT hoTen FROM [checker-namthang].[dbo].[taiKhoan] WHERE congTyId = @authChotCongTyId) OR l.nguoiChot IN (SELECT tenDangNhap FROM [checker-namthang].[dbo].[taiKhoan] WHERE congTyId = @authChotCongTyId))`;
+      const scopedCongTyId = auth && !auth.isAdmin ? (auth.congTyId ?? -1) : null;
+      if (scopedCongTyId !== null && scopedCongTyId <= 0) {
+        return NextResponse.json(
+          { success: false, error: 'Tài khoản chưa được phân quyền công ty để xóa số liệu cuốc khách!' },
+          { status: 403 }
+        );
       }
-      const authChotWhereDirect = authChotWhere.replace(/l\.nguoiChot/g, 'nguoiChot');
+
+      const buildSoHieuCompanyCond = (col: string) =>
+        scopedCongTyId === 1
+          ? `(${col} LIKE 'AG%')`
+          : scopedCongTyId === 2
+          ? `(${col} LIKE 'RG%' OR ${col} LIKE 'KG%' OR ${col} LIKE 'TH%')`
+          : scopedCongTyId === 3
+          ? `(${col} LIKE 'VL%' OR ${col} LIKE 'CT%')`
+          : scopedCongTyId === 4
+          ? `(${col} LIKE 'BL%' OR ${col} LIKE 'ST%' OR ${col} LIKE 'HG%')`
+          : scopedCongTyId === 5
+          ? `(${col} LIKE 'CM%' OR (LTRIM(RTRIM(ISNULL(${col}, ''))) <> '' AND LTRIM(RTRIM(${col})) NOT LIKE '[A-Z]%'))`
+          : scopedCongTyId === 6
+          ? `(${col} LIKE 'PQ%')`
+          : '1=1';
+
+      const ckScopeWhere =
+        scopedCongTyId !== null
+          ? ` AND (
+              ${buildSoHieuCompanyCond('s.soHieu')}
+              OR (
+                ISNULL(LTRIM(RTRIM(s.soHieu)), '') = ''
+                AND ISNULL(LTRIM(RTRIM(s.bienKiemSoat)), '') <> ''
+                AND EXISTS (
+                  SELECT 1 FROM [qlpt-namthang].[dbo].[phuongTien] pt WITH (NOLOCK)
+                  WHERE UPPER(REPLACE(REPLACE(REPLACE(ISNULL(pt.bienKiemSoat, ''), '-', ''), '.', ''), ' ', ''))
+                      = UPPER(REPLACE(REPLACE(REPLACE(ISNULL(s.bienKiemSoat, ''), '-', ''), '.', ''), ' ', ''))
+                    AND ${buildSoHieuCompanyCond('pt.soTai')}
+                )
+              )
+            )`
+          : '';
+
+      const dhScopeWhere =
+        scopedCongTyId !== null
+          ? ` AND (
+              (ISNULL(LTRIM(RTRIM(dh.soHieu)), '') <> '' AND ${buildSoHieuCompanyCond('dh.soHieu')})
+              OR (ISNULL(LTRIM(RTRIM(dh.soHieu)), '') = '' ${authFilter ? ` AND (1=1 ${authFilter.replace(/\bnguoiTao\b/g, 'dh.nguoiTao')})` : ' AND 1=0'})
+            )`
+          : '';
+
+      const kqScopeWhere =
+        scopedCongTyId !== null ? ` AND ${buildSoHieuCompanyCond('soTai')}` : '';
+
+      let authChotWhere = '';
+      if (scopedCongTyId !== null) {
+        delReq.input('authHoTen', sql.NVarChar, auth?.user?.hoTen || '');
+        delReq.input('authTenDangNhap', sql.NVarChar, auth?.user?.tenDangNhap || '');
+        delReq.input('authChotCongTyId', sql.Int, scopedCongTyId);
+        authChotWhere = ` AND (
+          l.congTyId = @authChotCongTyId
+          OR (
+            l.congTyId IS NULL
+            AND (
+              l.nguoiChot = @authHoTen
+              OR l.nguoiChot = @authTenDangNhap
+              OR l.nguoiChot IN (SELECT hoTen FROM [checker-namthang].[dbo].[taiKhoan] WHERE congTyId = @authChotCongTyId)
+              OR l.nguoiChot IN (SELECT tenDangNhap FROM [checker-namthang].[dbo].[taiKhoan] WHERE congTyId = @authChotCongTyId)
+            )
+          )
+        )`;
+      }
+      const authChotWhereDirect = authChotWhere.replace(/\bl\./g, '');
+
+      // Chỉ xóa bản chốt chính thức (chotId > 0) nếu ca đang chọn >= today - 1 (giờ VN); các ngày cũ đã khóa chốt thì bảo lưu bản chốt chính thức
+      const vnYesterdayMs = Date.now() + 7 * 3600 * 1000 - 24 * 3600 * 1000;
+      const vnY = new Date(vnYesterdayMs);
+      const allowedYesterdayIso = `${vnY.getUTCFullYear()}-${String(vnY.getUTCMonth() + 1).padStart(2, '0')}-${String(vnY.getUTCDate()).padStart(2, '0')}`;
+      const allowClearFinalizedChot = Boolean(normalizedNgay && normalizedNgay >= allowedYesterdayIso);
 
       if (normalizedNgay) {
-        const authCkStagingFilter = authFilter.replace(/\bbienSo\b/g, 'bienKiemSoat');
         await delReq.query(`
-          DELETE FROM [checker-namthang].[dbo].[soLieuCuocKhachChot]
-          WHERE chotId = 0 AND ngayDoiSoat = @caDoiSoat ${authCkStagingFilter};
+          DELETE s
+          FROM [checker-namthang].[dbo].[soLieuCuocKhachChot] s
+          WHERE s.chotId = 0 AND s.ngayDoiSoat = @caDoiSoat ${ckScopeWhere};
 
-          DELETE s FROM [checker-namthang].[dbo].[soLieuCuocKhachChot] s
-          JOIN [checker-namthang].[dbo].[lichSuChotDoanhThu] l ON s.chotId = l.id
-          WHERE (CONVERT(VARCHAR(10), DATEADD(hour, -5, s.batDau), 23) = @caDoiSoat
-             OR CONVERT(VARCHAR(10), DATEADD(hour, -5, s.thoiGianTao), 23) = @caDoiSoat
-             OR s.ngayDoiSoat = @caDoiSoat)
-             ${authChotWhere};
+          ${
+            allowClearFinalizedChot
+              ? `
+          DELETE s
+          FROM [checker-namthang].[dbo].[soLieuCuocKhachChot] s
+          INNER JOIN [checker-namthang].[dbo].[lichSuChotDoanhThu] l ON s.chotId = l.id
+          WHERE (l.ngayChot = @caDoiSoat OR s.ngayDoiSoat = @caDoiSoat)
+            ${authChotWhere};
 
           DELETE FROM [checker-namthang].[dbo].[lichSuChotDoanhThu]
           WHERE ngayChot = @caDoiSoat ${authChotWhereDirect};
+          `
+              : ''
+          }
 
           DELETE FROM [checker-namthang].[dbo].[ketQuaDoiSoatCuocKhach]
-          WHERE CONVERT(VARCHAR(10), DATEADD(hour, -5, thoiGianTao), 23) = @caDoiSoat;
+          WHERE (ngayDoiSoat = @caDoiSoat OR CONVERT(VARCHAR(10), DATEADD(hour, -5, thoiGianTao), 23) = @caDoiSoat)
+            ${kqScopeWhere};
 
-          UPDATE [checker-namthang].[dbo].[duLieuCuocDongHo]
-          SET thoiGianCho = NULL,
-              thucThu = NULL,
-              lanChot = NULL,
-              thoiGianChot = NULL
-          WHERE (@caDoiSoat IS NULL OR COALESCE(caDoiSoat, CONVERT(VARCHAR(10), DATEADD(hour, -5, batDau), 23)) = @caDoiSoat)
-            ${authFilter};
+          ${
+            allowClearFinalizedChot
+              ? `
+          UPDATE dh
+          SET dh.thoiGianCho = NULL,
+              dh.thucThu = NULL,
+              dh.ckBatDau = NULL,
+              dh.ckKetThuc = NULL,
+              dh.lanChot = NULL,
+              dh.thoiGianChot = NULL
+          FROM [checker-namthang].[dbo].[duLieuCuocDongHo] dh
+          WHERE (dh.caDoiSoat = @caDoiSoat OR (dh.caDoiSoat IS NULL AND CONVERT(VARCHAR(10), DATEADD(hour, -5, dh.batDau), 23) = @caDoiSoat))
+            ${dhScopeWhere};
+          `
+              : ''
+          }
         `);
       } else {
-        const authCkStagingFilter = authFilter.replace(/\bbienSo\b/g, 'bienKiemSoat');
         await delReq.query(`
-          DELETE FROM [checker-namthang].[dbo].[soLieuCuocKhachChot]
-          WHERE chotId = 0 ${authCkStagingFilter};
-
-          DELETE s FROM [checker-namthang].[dbo].[soLieuCuocKhachChot] s
-          JOIN [checker-namthang].[dbo].[lichSuChotDoanhThu] l ON s.chotId = l.id
-          WHERE 1=1 ${authChotWhere};
-
-          DELETE FROM [checker-namthang].[dbo].[lichSuChotDoanhThu]
-          WHERE 1=1 ${authChotWhereDirect};
-
-          DELETE FROM [checker-namthang].[dbo].[ketQuaDoiSoatCuocKhach];
-
-          UPDATE [checker-namthang].[dbo].[duLieuCuocDongHo]
-          SET thoiGianCho = NULL,
-              thucThu = NULL,
-              lanChot = NULL,
-              thoiGianChot = NULL
-          WHERE 1=1 ${authFilter};
+          DELETE s
+          FROM [checker-namthang].[dbo].[soLieuCuocKhachChot] s
+          WHERE s.chotId = 0 ${ckScopeWhere};
         `);
       }
 
-      await capNhatTruyThuHopDongDaGhep(pool, normalizedNgay || undefined);
+      if (allowClearFinalizedChot) {
+        await capNhatTruyThuHopDongDaGhep(pool, normalizedNgay || undefined);
+      }
+      invalidateCheckerCache('delete-cuoc-khach');
+      invalidateShiftWorksCache(normalizedNgay || undefined);
 
       return NextResponse.json({
         success: true,
