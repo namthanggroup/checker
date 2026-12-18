@@ -12,6 +12,7 @@ import { dongBoTatCaCuocXeVnpay } from '@/lib/checkerVnpayCalc';
 import { invalidateCheckerCache } from '@/lib/checkerCache';
 import {
   CK_STRICT_SECOND_MATCH_FROM_CA,
+  isStrictSecondCkMatchShift,
   buildStrict1To1CkDhMatchSql,
 } from '@/lib/ckDhMatchSql';
 import sql from 'mssql';
@@ -181,7 +182,7 @@ function findVal(r: any, candidates: string[]): any {
   return undefined;
 }
 
-function parseExcelWorksheet(ws: any): any[] {
+function parseExcelWorksheet(ws: any, preserveWaitingMinutes = false): any[] {
   if (!ws || !ws['!ref']) return [];
   try {
     const range = XLSX.utils.decode_range(ws['!ref']);
@@ -205,15 +206,26 @@ function parseExcelWorksheet(ws: any): any[] {
         }
         hasData = true;
         const hLower = header.toLowerCase();
+        const hNoTone = preserveWaitingMinutes
+          ? hLower
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .replace(/đ/g, 'd')
+          : '';
+        const isWaitingOrFeeCol =
+          preserveWaitingMinutes &&
+          (/\b(cho|phut|tien|phi)\b/.test(hNoTone) || hLower.includes('(p)'));
+
         if (
-          hLower.includes('bắt đầu') ||
-          hLower.includes('kết thúc') ||
-          hLower.includes('ngày') ||
-          hLower.includes('giờ') ||
-          hLower.includes('thời gian') ||
-          hLower.includes('thời điểm') ||
-          hLower.includes('time') ||
-          hLower.includes('date')
+          !isWaitingOrFeeCol &&
+          (hLower.includes('bắt đầu') ||
+            hLower.includes('kết thúc') ||
+            hLower.includes('ngày') ||
+            hLower.includes('giờ') ||
+            hLower.includes('thời gian') ||
+            hLower.includes('thời điểm') ||
+            hLower.includes('time') ||
+            hLower.includes('date'))
         ) {
           if (typeof cell.v === 'number' && cell.v > 30000) {
             const d = XLSX.SSF.parse_date_code(cell.v);
@@ -417,7 +429,10 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        const rawDhRows = parseExcelWorksheet(wb.Sheets[dhSheetName]);
+        const rawDhRows = parseExcelWorksheet(
+          wb.Sheets[dhSheetName],
+          isStrictSecondCkMatchShift(caDoiSoatTarget)
+        );
         if (rawDhRows.length > 0) {
           const payloadItems = rawDhRows
             .map((r: any) => {
@@ -707,7 +722,10 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        const rawCkRows = parseExcelWorksheet(wb.Sheets[ckSheetName]);
+        const rawCkRows = parseExcelWorksheet(
+          wb.Sheets[ckSheetName],
+          isStrictSecondCkMatchShift(caDoiSoatTarget)
+        );
         if (rawCkRows.length > 0) {
           allStagingCuocKhachRows.push(...rawCkRows);
 
@@ -732,6 +750,8 @@ export async function POST(request: NextRequest) {
                   'Thời gian chờ',
                   'Phút chờ',
                   'Thời gian chờ (phút)',
+                  'Giờ chờ',
+                  'gioCho',
                 ])
               );
               const thucThu = parseVNCurrency(
