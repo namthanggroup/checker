@@ -23,6 +23,11 @@ import {
   invalidateCheckerCache,
 } from '@/lib/checkerCache';
 import { invalidateShiftWorksCache } from '@/lib/phieuCheckerCache';
+import {
+  isStrictSecondCkMatchShift,
+  buildStrictSecondValidWhereSql,
+  buildStrictSecondPairScoreSql,
+} from '@/lib/ckDhMatchSql';
 import { getVehicleHtkdFallbackLookup } from '@/lib/vehicleHtkdFallback';
 import { getShiftXanhSmFraudMap } from '@/lib/xanhSmFraudDetector';
 import {
@@ -1308,7 +1313,50 @@ export async function GET(request: NextRequest) {
             }, 'CASE WHEN ck_eff.effCkBatDau IS NOT NULL AND ck_eff.effCkKetThuc IS NULL THEN 0 ELSE 1 END ASC, ISNULL(dh.ketThuc, dh.batDau) DESC, dh.batDau DESC, dh.id DESC', 'dh.id DESC')}) AS _sortRn
           FROM [checker-namthang].[dbo].[duLieuCuocDongHo] dh WITH (NOLOCK)
           OUTER APPLY (
-            SELECT TOP 1
+            ${
+              isStrictSecondCkMatchShift(normalizedNgay)
+                ? `SELECT TOP 1
+              u.ckBatDau,
+              u.ckKetThuc
+            FROM (
+              SELECT c.batDau AS ckBatDau, c.ketThuc AS ckKetThuc, c.thanhTien, c.kmCoKhach
+              FROM #DhCuocKhach c
+              WHERE dh.ckBatDau IS NULL AND dh.ckKetThuc IS NULL AND dh.soHieu IS NOT NULL AND dh.soHieu <> '' AND c.soHieu = dh.soHieu
+              UNION ALL
+              SELECT c.batDau AS ckBatDau, c.ketThuc AS ckKetThuc, c.thanhTien, c.kmCoKhach
+              FROM #DhCuocKhach c
+              WHERE dh.ckBatDau IS NULL AND dh.ckKetThuc IS NULL AND dh.cleanBienSo <> '' AND c.cleanBks = dh.cleanBienSo
+                AND (dh.soHieu IS NULL OR dh.soHieu = '' OR c.soHieu IS NULL OR c.soHieu <> dh.soHieu)
+            ) u
+            WHERE ${buildStrictSecondValidWhereSql({
+              dhBatDau: 'dh.batDau',
+              dhKetThuc: 'dh.ketThuc',
+              dhThanhTien: 'dh.thanhTien',
+              dhKmCoKhach: 'dh.kmCoKhach',
+              ckBatDau: 'u.ckBatDau',
+              ckKetThuc: 'u.ckKetThuc',
+              ckThanhTien: 'u.thanhTien',
+              ckKmCoKhach: 'u.kmCoKhach',
+            })}
+              AND NOT EXISTS (
+                SELECT 1 FROM [checker-namthang].[dbo].[duLieuCuocDongHo] dh2 WITH (NOLOCK)
+                WHERE dh2.id <> dh.id
+                  AND dh2.caDoiSoat = dh.caDoiSoat
+                  AND (dh2.soHieu = dh.soHieu OR (dh.cleanBienSo <> '' AND dh2.cleanBienSo = dh.cleanBienSo))
+                  AND dh2.ckBatDau = u.ckBatDau
+                  AND ISNULL(dh2.ckKetThuc, '1900-01-01') = ISNULL(u.ckKetThuc, '1900-01-01')
+              )
+            ORDER BY (${buildStrictSecondPairScoreSql({
+              dhBatDau: 'dh.batDau',
+              dhKetThuc: 'dh.ketThuc',
+              dhThanhTien: 'dh.thanhTien',
+              dhKmCoKhach: 'dh.kmCoKhach',
+              ckBatDau: 'u.ckBatDau',
+              ckKetThuc: 'u.ckKetThuc',
+              ckThanhTien: 'u.thanhTien',
+              ckKmCoKhach: 'u.kmCoKhach',
+            })}) ASC`
+                : `SELECT TOP 1
               u.ckBatDau,
               u.ckKetThuc
             FROM (
@@ -1335,7 +1383,8 @@ export async function GET(request: NextRequest) {
             ORDER BY
               CASE WHEN ABS(DATEDIFF(MINUTE, dh.ketThuc, u.ckKetThuc)) <= 5 THEN 0 ELSE 1 END ASC,
               ABS(DATEDIFF(MINUTE, dh.ketThuc, u.ckKetThuc)) ASC,
-              ABS(DATEDIFF(SECOND, dh.batDau, u.ckBatDau)) ASC
+              ABS(DATEDIFF(SECOND, dh.batDau, u.ckBatDau)) ASC`
+            }
           ) ck_sort
           CROSS APPLY (
             SELECT
@@ -1636,7 +1685,56 @@ export async function GET(request: NextRequest) {
           WHERE a.id = dh.idCuocApp OR a.cuocDongHoId = dh.id
         ) app_match
         OUTER APPLY (
-          SELECT TOP 1 
+          ${
+            isStrictSecondCkMatchShift(normalizedNgay)
+              ? `SELECT TOP 1 
+            c.thoiGianCho, 
+            c.thucThu,
+            c.batDau AS ckBatDau,
+            c.ketThuc AS ckKetThuc,
+            c.cuocKhachId
+          FROM #DhCuocKhach c
+          WHERE (
+              c.soHieu = dh.soHieu
+              OR (dh.cleanBienSo <> '' AND c.cleanBks = dh.cleanBienSo)
+            )
+            AND (
+              (dh.ckBatDau IS NOT NULL AND c.batDau = dh.ckBatDau AND (dh.ckKetThuc IS NULL OR c.ketThuc = dh.ckKetThuc))
+              OR (
+                dh.ckBatDau IS NULL
+                AND ${buildStrictSecondValidWhereSql({
+                  dhBatDau: 'dh.batDau',
+                  dhKetThuc: 'dh.ketThuc',
+                  dhThanhTien: 'dh.thanhTien',
+                  dhKmCoKhach: 'dh.kmCoKhach',
+                  ckBatDau: 'c.batDau',
+                  ckKetThuc: 'c.ketThuc',
+                  ckThanhTien: 'c.thanhTien',
+                  ckKmCoKhach: 'c.kmCoKhach',
+                })}
+                AND NOT EXISTS (
+                  SELECT 1 FROM [checker-namthang].[dbo].[duLieuCuocDongHo] dh2 WITH (NOLOCK)
+                  WHERE dh2.id <> dh.id
+                    AND dh2.caDoiSoat = dh.caDoiSoat
+                    AND (dh2.soHieu = dh.soHieu OR (dh.cleanBienSo <> '' AND dh2.cleanBienSo = dh.cleanBienSo))
+                    AND dh2.ckBatDau = c.batDau
+                    AND ISNULL(dh2.ckKetThuc, '1900-01-01') = ISNULL(c.ketThuc, '1900-01-01')
+                )
+              )
+            )
+          ORDER BY 
+            CASE WHEN dh.ckBatDau IS NOT NULL AND c.batDau = dh.ckBatDau AND (dh.ckKetThuc IS NULL OR c.ketThuc = dh.ckKetThuc) THEN 0 ELSE 1 END ASC,
+            (${buildStrictSecondPairScoreSql({
+              dhBatDau: 'dh.batDau',
+              dhKetThuc: 'dh.ketThuc',
+              dhThanhTien: 'dh.thanhTien',
+              dhKmCoKhach: 'dh.kmCoKhach',
+              ckBatDau: 'c.batDau',
+              ckKetThuc: 'c.ketThuc',
+              ckThanhTien: 'c.thanhTien',
+              ckKmCoKhach: 'c.kmCoKhach',
+            })}) ASC`
+              : `SELECT TOP 1 
             c.thoiGianCho, 
             c.thucThu,
             c.batDau AS ckBatDau,
@@ -1661,7 +1759,8 @@ export async function GET(request: NextRequest) {
           ORDER BY 
             CASE WHEN ABS(DATEDIFF(MINUTE, dh.ketThuc, c.ketThuc)) <= 5 THEN 0 ELSE 1 END ASC,
             ABS(DATEDIFF(MINUTE, dh.ketThuc, c.ketThuc)) ASC,
-            ABS(DATEDIFF(SECOND, dh.batDau, c.batDau)) ASC
+            ABS(DATEDIFF(SECOND, dh.batDau, c.batDau)) ASC`
+          }
         ) ck
         -- 1. Khớp ca từ #DhActiveLc (duLieuDanhSachLenCa)
         OUTER APPLY (
@@ -2415,7 +2514,59 @@ export async function GET(request: NextRequest) {
             WHERE p.soTai = h.soTai OR p.soTai = REPLACE(h.soTai, 'CM', '') OR 'CM' + p.soTai = h.soTai
           ) pt
           OUTER APPLY (
-            SELECT TOP 1 
+            ${
+              isStrictSecondCkMatchShift(normalizedNgay)
+                ? `SELECT TOP 1 
+              c.batDau AS ckBatDau,
+              c.ketThuc AS ckKetThuc,
+              c.thucThu,
+              c.thoiGianCho,
+              c.diemDau,
+              c.diemCuoi
+            FROM #HdCuocKhach c
+            WHERE dh.id IS NOT NULL
+              AND (
+                (c.soHieu IS NOT NULL AND c.soHieu <> '' AND c.soHieu = dh.soHieu)
+                OR (c.cleanSoHieu <> '' AND c.cleanSoHieu = REPLACE(ISNULL(dh.soHieu, ''), 'CM', ''))
+                OR (c.cleanBks <> '' AND c.cleanBks = dh.cleanBienSo)
+              )
+              AND (
+                (dh.ckBatDau IS NOT NULL AND c.batDau = dh.ckBatDau AND (dh.ckKetThuc IS NULL OR c.ketThuc = dh.ckKetThuc))
+                OR (
+                  dh.ckBatDau IS NULL
+                  AND ${buildStrictSecondValidWhereSql({
+                    dhBatDau: 'dh.batDau',
+                    dhKetThuc: 'dh.ketThuc',
+                    dhThanhTien: 'dh.thanhTien',
+                    dhKmCoKhach: 'dh.kmCoKhach',
+                    ckBatDau: 'c.batDau',
+                    ckKetThuc: 'c.ketThuc',
+                    ckThanhTien: 'c.thanhTien',
+                    ckKmCoKhach: 'c.kmCoKhach',
+                  })}
+                  AND NOT EXISTS (
+                    SELECT 1 FROM [checker-namthang].[dbo].[duLieuCuocDongHo] dh2 WITH (NOLOCK)
+                    WHERE dh2.id <> dh.id
+                      AND dh2.caDoiSoat = dh.caDoiSoat
+                      AND (dh2.soHieu = dh.soHieu OR (dh.cleanBienSo <> '' AND dh2.cleanBienSo = dh.cleanBienSo))
+                      AND dh2.ckBatDau = c.batDau
+                      AND ISNULL(dh2.ckKetThuc, '1900-01-01') = ISNULL(c.ketThuc, '1900-01-01')
+                  )
+                )
+              )
+            ORDER BY 
+              CASE WHEN dh.ckBatDau IS NOT NULL AND c.batDau = dh.ckBatDau AND (dh.ckKetThuc IS NULL OR c.ketThuc = dh.ckKetThuc) THEN 0 ELSE 1 END ASC,
+              (${buildStrictSecondPairScoreSql({
+                dhBatDau: 'dh.batDau',
+                dhKetThuc: 'dh.ketThuc',
+                dhThanhTien: 'dh.thanhTien',
+                dhKmCoKhach: 'dh.kmCoKhach',
+                ckBatDau: 'c.batDau',
+                ckKetThuc: 'c.ketThuc',
+                ckThanhTien: 'c.thanhTien',
+                ckKmCoKhach: 'c.kmCoKhach',
+              })}) ASC`
+                : `SELECT TOP 1 
               c.batDau AS ckBatDau,
               c.ketThuc AS ckKetThuc,
               c.thucThu,
@@ -2445,7 +2596,8 @@ export async function GET(request: NextRequest) {
               CASE WHEN dh.ckBatDau IS NOT NULL AND c.batDau = dh.ckBatDau AND (dh.ckKetThuc IS NULL OR c.ketThuc = dh.ckKetThuc) THEN 0 ELSE 1 END ASC,
               CASE WHEN ABS(DATEDIFF(MINUTE, dh.ketThuc, c.ketThuc)) <= 5 THEN 0 ELSE 1 END ASC,
               ABS(DATEDIFF(MINUTE, dh.ketThuc, c.ketThuc)) ASC,
-              ABS(DATEDIFF(MINUTE, dh.batDau, c.batDau)) ASC
+              ABS(DATEDIFF(MINUTE, dh.batDau, c.batDau)) ASC`
+            }
           ) ck
           WHERE ${filterWhereClause}
           ORDER BY ${buildSqlOrderBy({

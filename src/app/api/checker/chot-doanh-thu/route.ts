@@ -12,6 +12,10 @@ import { getTongHopDoanhThuRows } from '@/lib/tongHopDoanhThuService';
 import { invalidateCheckerCache } from '@/lib/checkerCache';
 import { invalidateShiftWorksCache } from '@/lib/phieuCheckerCache';
 import {
+  CK_STRICT_SECOND_MATCH_FROM_CA,
+  buildStrict1To1CkDhMatchSql,
+} from '@/lib/ckDhMatchSql';
+import {
   buildSqlLichSuChotCompanyFilter,
   buildSqlStrictCompanyFilterForDh,
   getCompanyNameById,
@@ -1380,63 +1384,92 @@ export async function POST(request: NextRequest) {
         CREATE NONCLUSTERED INDEX IX_TmpDh_cleanSoHieu ON #TmpDh(cleanSoHieu, batDau);
         CREATE NONCLUSTERED INDEX IX_TmpDh_cleanBks ON #TmpDh(cleanBks, batDau);
 
-        ;WITH CandidatePairs AS (
-          SELECT dh.id AS dhId, ck.id AS ckId
-          FROM #TmpDh dh
-          INNER JOIN #TmpCk ck
-            ON dh.cleanSoHieu <> '' AND dh.cleanSoHieu = ck.cleanSoHieu
-           AND ck.batDau >= DATEADD(HOUR, -3, dh.batDau) AND ck.batDau <= DATEADD(HOUR, 3, dh.batDau)
-          UNION
-          SELECT dh.id AS dhId, ck.id AS ckId
-          FROM #TmpDh dh
-          INNER JOIN #TmpCk ck
-            ON dh.cleanBks <> '' AND dh.cleanBks = ck.cleanBks
-           AND ck.batDau >= DATEADD(HOUR, -3, dh.batDau) AND ck.batDau <= DATEADD(HOUR, 3, dh.batDau)
-        ),
-        Matched AS (
-          SELECT 
-            dh.id AS dhId,
-            ck.thoiGianCho AS newThoiGianCho,
-            ck.thucThu AS newThucThu,
-            ck.batDau AS newCkBatDau,
-            ck.ketThuc AS newCkKetThuc,
-            ck.lanChot AS newLanChot,
-            ROW_NUMBER() OVER (
-              PARTITION BY dh.id 
-              ORDER BY 
-                CASE WHEN ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)) <= 5 THEN 0 ELSE 1 END ASC,
-                ISNULL(ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)), 999999) ASC,
-                ABS(DATEDIFF(MINUTE, dh.batDau, ck.batDau)) ASC
-            ) AS rn_dh,
-            ROW_NUMBER() OVER (
-              PARTITION BY ck.id 
-              ORDER BY 
-                CASE WHEN ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)) <= 5 THEN 0 ELSE 1 END ASC,
-                ISNULL(ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)), 999999) ASC,
-                ABS(DATEDIFF(MINUTE, dh.batDau, ck.batDau)) ASC
-            ) AS rn_ck
-          FROM CandidatePairs cp
-          INNER JOIN #TmpDh dh ON dh.id = cp.dhId
-          INNER JOIN #TmpCk ck ON ck.id = cp.ckId
-          WHERE (
-            ABS(DATEDIFF(MINUTE, dh.batDau, ck.batDau)) <= 45
-            OR ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)) <= 30
-            OR (
-              ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)) <= 90
-              AND (ABS(ISNULL(dh.thanhTien, 0) - ck.thanhTien) <= 1000 OR ABS(ISNULL(dh.kmCoKhach, 0) - ck.kmCoKhach) <= 0.5)
+        IF @ngayDoiSoat IS NOT NULL AND @ngayDoiSoat >= '${CK_STRICT_SECOND_MATCH_FROM_CA}'
+        BEGIN
+          ${buildStrict1To1CkDhMatchSql({
+            dhTable: '#TmpDh',
+            ckTable: '#TmpCk',
+            dhSoHieuCol: 'cleanSoHieu',
+            dhBksCol: 'cleanBks',
+            ckSoHieuCol: 'cleanSoHieu',
+            ckBksCol: 'cleanBks',
+            ckKeyCol: 'id',
+            includeLanChot: true,
+            outputTempTable: '#StrictChotMatched',
+          })}
+
+          UPDATE realDh
+          SET realDh.thoiGianCho = m.newThoiGianCho,
+              realDh.thucThu = m.newThucThu,
+              realDh.ckBatDau = m.newCkBatDau,
+              realDh.ckKetThuc = m.newCkKetThuc,
+              realDh.lanChot = m.newLanChot,
+              realDh.thoiGianChot = GETDATE()
+          FROM [checker-namthang].[dbo].[duLieuCuocDongHo] realDh
+          INNER JOIN #StrictChotMatched m ON m.dhId = realDh.id;
+
+          DROP TABLE IF EXISTS #StrictChotMatched;
+        END
+        ELSE
+        BEGIN
+          ;WITH CandidatePairs AS (
+            SELECT dh.id AS dhId, ck.id AS ckId
+            FROM #TmpDh dh
+            INNER JOIN #TmpCk ck
+              ON dh.cleanSoHieu <> '' AND dh.cleanSoHieu = ck.cleanSoHieu
+             AND ck.batDau >= DATEADD(HOUR, -3, dh.batDau) AND ck.batDau <= DATEADD(HOUR, 3, dh.batDau)
+            UNION
+            SELECT dh.id AS dhId, ck.id AS ckId
+            FROM #TmpDh dh
+            INNER JOIN #TmpCk ck
+              ON dh.cleanBks <> '' AND dh.cleanBks = ck.cleanBks
+             AND ck.batDau >= DATEADD(HOUR, -3, dh.batDau) AND ck.batDau <= DATEADD(HOUR, 3, dh.batDau)
+          ),
+          Matched AS (
+            SELECT 
+              dh.id AS dhId,
+              ck.thoiGianCho AS newThoiGianCho,
+              ck.thucThu AS newThucThu,
+              ck.batDau AS newCkBatDau,
+              ck.ketThuc AS newCkKetThuc,
+              ck.lanChot AS newLanChot,
+              ROW_NUMBER() OVER (
+                PARTITION BY dh.id 
+                ORDER BY 
+                  CASE WHEN ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)) <= 5 THEN 0 ELSE 1 END ASC,
+                  ISNULL(ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)), 999999) ASC,
+                  ABS(DATEDIFF(MINUTE, dh.batDau, ck.batDau)) ASC
+              ) AS rn_dh,
+              ROW_NUMBER() OVER (
+                PARTITION BY ck.id 
+                ORDER BY 
+                  CASE WHEN ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)) <= 5 THEN 0 ELSE 1 END ASC,
+                  ISNULL(ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)), 999999) ASC,
+                  ABS(DATEDIFF(MINUTE, dh.batDau, ck.batDau)) ASC
+              ) AS rn_ck
+            FROM CandidatePairs cp
+            INNER JOIN #TmpDh dh ON dh.id = cp.dhId
+            INNER JOIN #TmpCk ck ON ck.id = cp.ckId
+            WHERE (
+              ABS(DATEDIFF(MINUTE, dh.batDau, ck.batDau)) <= 45
+              OR ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)) <= 30
+              OR (
+                ABS(DATEDIFF(MINUTE, dh.ketThuc, ck.ketThuc)) <= 90
+                AND (ABS(ISNULL(dh.thanhTien, 0) - ck.thanhTien) <= 1000 OR ABS(ISNULL(dh.kmCoKhach, 0) - ck.kmCoKhach) <= 0.5)
+              )
             )
           )
-        )
-        UPDATE realDh
-        SET realDh.thoiGianCho = m.newThoiGianCho,
-            realDh.thucThu = m.newThucThu,
-            realDh.ckBatDau = m.newCkBatDau,
-            realDh.ckKetThuc = m.newCkKetThuc,
-            realDh.lanChot = m.newLanChot,
-            realDh.thoiGianChot = GETDATE()
-        FROM [checker-namthang].[dbo].[duLieuCuocDongHo] realDh
-        INNER JOIN Matched m ON m.dhId = realDh.id
-        WHERE m.rn_dh = 1 AND m.rn_ck = 1;
+          UPDATE realDh
+          SET realDh.thoiGianCho = m.newThoiGianCho,
+              realDh.thucThu = m.newThucThu,
+              realDh.ckBatDau = m.newCkBatDau,
+              realDh.ckKetThuc = m.newCkKetThuc,
+              realDh.lanChot = m.newLanChot,
+              realDh.thoiGianChot = GETDATE()
+          FROM [checker-namthang].[dbo].[duLieuCuocDongHo] realDh
+          INNER JOIN Matched m ON m.dhId = realDh.id
+          WHERE m.rn_dh = 1 AND m.rn_ck = 1;
+        END
 
         IF NOT EXISTS (SELECT 1 FROM #TmpDh)
         BEGIN

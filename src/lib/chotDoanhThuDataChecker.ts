@@ -7,6 +7,7 @@ import {
   sqlAltDriverCodeForJoin,
 } from './driverCodeNormalizer';
 import { getVehicleHtkdFallbackLookup } from './vehicleHtkdFallback';
+import { isStrictSecondCkMatchShift } from './ckDhMatchSql';
 
 export interface ChotDoanhThuDataCheckerResult {
   success: boolean;
@@ -994,26 +995,42 @@ export async function dongBoChotDoanhThuSangDataChecker(
         const dhCkKtMs = toMs(dh.ckKetThuc);
 
         let bestScore = Infinity;
+        const useStrictSec = isStrictSecondCkMatchShift(ngayDoiSoat);
         for (const c of cands) {
           const exactCk =
             dhCkBdMs !== null &&
             c._bdMs === dhCkBdMs &&
             (dhCkKtMs === null || c._ktMs === dhCkKtMs);
-          const diffBdMin = dhBdMs !== null && c._bdMs !== null ? Math.abs(dhBdMs - c._bdMs) / 60000 : 999999;
-          const diffKtMin = dhKtMs !== null && c._ktMs !== null ? Math.abs(dhKtMs - c._ktMs) / 60000 : 999999;
+          const diffBdSec = dhBdMs !== null && c._bdMs !== null ? Math.abs(dhBdMs - c._bdMs) / 1000 : 999999;
+          const diffKtSec = dhKtMs !== null && c._ktMs !== null ? Math.abs(dhKtMs - c._ktMs) / 1000 : 999999;
+          const diffBdMin = diffBdSec / 60;
+          const diffKtMin = diffKtSec / 60;
+          const diffKm = Math.abs(Number(dh.kmCoKhach || 0) - Number(c.kmCoKhach || 0));
+          const diffFare = Math.abs(Number(dh.thanhTien || 0) - Number(c.thanhTien || 0));
           const ok =
             exactCk ||
             diffBdMin <= 45 ||
             diffKtMin <= 30 ||
-            (diffKtMin <= 90 &&
-              (Math.abs(Number(dh.thanhTien || 0) - Number(c.thanhTien || 0)) <= 1000 ||
-                Math.abs(Number(dh.kmCoKhach || 0) - Number(c.kmCoKhach || 0)) <= 0.5));
+            (diffKtMin <= 90 && (diffFare <= 1000 || diffKm <= 0.5));
           if (!ok) continue;
-          const score =
-            (exactCk ? 0 : 1e9) +
-            (diffKtMin <= 5 ? 0 : 1e7) +
-            diffKtMin * 1000 +
-            diffBdMin;
+          const kmPen = diffKm <= 0.15 ? 0 : diffKm <= 0.5 ? 1 : 2;
+          const farePen = diffFare <= 1000 ? 0 : 1;
+          const score = useStrictSec
+            ? exactCk
+              ? 0
+              : diffBdSec <= 900 && diffKtSec <= 900
+              ? 1_000_000 + (diffBdSec + diffKtSec) * 10 + kmPen * 150 + farePen * 100
+              : diffKtSec <= 300
+              ? 2_000_000 + diffKtSec * 10 + kmPen * 300 + farePen * 200 + Math.min(diffBdSec, 99999)
+              : diffKtSec <= 900
+              ? 3_000_000 + diffKtSec * 10 + kmPen * 500 + farePen * 500 + Math.min(diffBdSec, 99999)
+              : diffBdSec <= 900
+              ? 4_000_000 + diffBdSec * 10 + kmPen * 500 + farePen * 500 + Math.min(diffKtSec, 99999)
+              : 5_000_000 + Math.min(diffBdSec, diffKtSec) * 10 + kmPen * 1000 + farePen * 1000
+            : (exactCk ? 0 : 1e9) +
+              (diffKtMin <= 5 ? 0 : 1e7) +
+              diffKtMin * 1000 +
+              diffBdMin;
           if (score < bestScore) {
             bestScore = score;
             ckMatch = c;

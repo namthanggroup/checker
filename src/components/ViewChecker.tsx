@@ -3691,6 +3691,10 @@ export default function ViewChecker({
       }
 
       const totalCandCount = candidateCkIdxs.size;
+      const isStrictCkShift = Boolean(ngayDoiSoat && ngayDoiSoat >= '2026-12-18');
+      const dhSavedCkBd = isStrictCkShift ? parseAnyTimestamp(dh.ckBatDau) : 0;
+      const dhSavedCkKt = isStrictCkShift ? parseAnyTimestamp(dh.ckKetThuc) : 0;
+
       candidateCkIdxs.forEach((ckIdx) => {
         const ck = cuocKhachList[ckIdx];
         const ckTime = parseAnyTimestamp(ck.batDau || ck.thoiGianTao);
@@ -3705,15 +3709,28 @@ export default function ViewChecker({
 
         const kmDh = Number(dh.kmCoKhach || 0);
         const kmCk = Number(ck.kmCoKhach || 0);
-        const isSameKm = Math.abs(kmDh - kmCk) <= 0.5;
+        const absDiffKm = Math.abs(kmDh - kmCk);
+        const isSameKm = absDiffKm <= 0.5;
+        const kmPenMs = isStrictCkShift ? (absDiffKm <= 0.15 ? 0 : isSameKm ? 15_000 : 30_000) : 0;
+        const farePenMs = isStrictCkShift ? (isSameFare ? 0 : 10_000) : 0;
 
         let isValid = false;
         let score = Infinity;
 
-        // Ưu tiên 1: Khớp cả giờ bắt đầu và kết thúc trong 15 phút (trùng khớp tuyệt đối hoặc rất sát)
-        if (diffStart <= 15 * 60 * 1000 && diffEnd <= 15 * 60 * 1000) {
+        // Ưu tiên 0 (từ ca 18/12/2026): Giữ đồng nhất 100% với cặp 1-1 đã lưu trong SQL để phân trang / F5 không bao giờ nhảy thời gian CK
+        if (
+          isStrictCkShift &&
+          dhSavedCkBd > 0 &&
+          ckTime === dhSavedCkBd &&
+          (!dhSavedCkKt || !ckEndTime || ckEndTime === dhSavedCkKt)
+        ) {
           isValid = true;
-          score = diffStart + diffEnd;
+          score = -1_000_000 + (Number.isFinite(diffStart) ? diffStart : 0);
+        }
+        // Ưu tiên 1: Khớp cả giờ bắt đầu và kết thúc trong 15 phút (trùng khớp tuyệt đối hoặc rất sát)
+        else if (diffStart <= 15 * 60 * 1000 && diffEnd <= 15 * 60 * 1000) {
+          isValid = true;
+          score = diffStart + diffEnd + kmPenMs + farePenMs;
         }
         // Ưu tiên 2: Khớp giờ kết thúc trong 15 phút (rất quan trọng cho cuốc trước 5h sáng)
         else if (diffEnd <= 15 * 60 * 1000) {

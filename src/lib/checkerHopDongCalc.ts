@@ -21,6 +21,10 @@ import type { VehicleScopeSql } from './autoMatchAllSources';
  */
 
 import { invalidateCheckerCache } from './checkerCache';
+import {
+  isStrictSecondCkMatchShift,
+  buildStrict1To1CkDhMatchSql,
+} from './ckDhMatchSql';
 
 export interface HopDongInputInfo {
   maHopDong: string;
@@ -534,7 +538,19 @@ export async function dongBoTatCaCuocXeHopDong(
       CREATE NONCLUSTERED INDEX IX_TempDh_ST ON #FilteredDh(cleanSoTai, batDau, ketThuc);
       CREATE NONCLUSTERED INDEX IX_TempDh_BS ON #FilteredDh(cleanBienSo, batDau, ketThuc);
 
-      ;WITH CandidateCkDh AS (
+      ${
+        isStrictSecondCkMatchShift(ngayDoiSoat)
+          ? buildStrict1To1CkDhMatchSql({
+              dhTable: '#FilteredDh',
+              ckTable: '#FilteredCk',
+              dhSoHieuCol: 'cleanSoTai',
+              dhBksCol: 'cleanBienSo',
+              ckSoHieuCol: 'cleanSoTai',
+              ckBksCol: 'cleanBienSo',
+              ckKeyCol: 'id',
+              outputTempTable: '#MatchedCkDh',
+            })
+          : `;WITH CandidateCkDh AS (
         SELECT dh.id, dh.batDau AS dhBatDau, dh.ketThuc AS dhKetThuc, dh.thanhTien AS dhThanhTien, dh.kmCoKhach AS dhKmCoKhach,
                ck.id AS ckId, ck.thoiGianCho, ck.thucThu, ck.batDau, ck.ketThuc, ck.thanhTien AS ckThanhTien, ck.kmCoKhach AS ckKmCoKhach
         FROM #FilteredDh dh
@@ -588,7 +604,8 @@ export async function dongBoTatCaCuocXeHopDong(
             )
           )
       ) AS p
-      WHERE rn_dh = 1 AND rn_ck = 1;
+      WHERE rn_dh = 1 AND rn_ck = 1;`
+      }
 
       UPDATE dh
       SET dh.thoiGianCho = m.newThoiGianCho,
@@ -600,6 +617,7 @@ export async function dongBoTatCaCuocXeHopDong(
       WHERE ISNULL(dh.thoiGianCho, -1) <> ISNULL(m.newThoiGianCho, -1)
          OR ISNULL(dh.thucThu, -1) <> ISNULL(m.newThucThu, -1)
          OR dh.ckBatDau IS NULL
+         ${isStrictSecondCkMatchShift(ngayDoiSoat) ? `OR ISNULL(dh.ckBatDau, '1900-01-01') <> ISNULL(m.newCkBatDau, '1900-01-01')` : ''}
          OR (dh.caDoiSoat > '2026-11-26' AND ISNULL(dh.ckKetThuc, '1900-01-01') <> ISNULL(m.newCkKetThuc, '1900-01-01'));
 
       DROP TABLE IF EXISTS #FilteredCk;
@@ -1425,14 +1443,25 @@ export async function capNhatTruyThuHopDongDaGhep(
                CAST(ISNULL(cleanBienSo, ISNULL(REPLACE(REPLACE(REPLACE(bienSo, '-', ''), '.', ''), ' ', ''), '')) AS NVARCHAR(50)) AS cleanBienSo
         INTO #CapNhatDh
         FROM [checker-namthang].[dbo].[duLieuCuocDongHo] WITH (NOLOCK)
-        WHERE maHopDong IS NOT NULL
-          AND ${dhCapNhatWhere}
+        WHERE ${isStrictSecondCkMatchShift(ngayDoiSoat) ? '' : 'maHopDong IS NOT NULL AND '}${dhCapNhatWhere}
           ${dhCoScope};
 
         CREATE NONCLUSTERED INDEX IX_CapNhatDh_ST ON #CapNhatDh(cleanSoTai, batDau, ketThuc);
         CREATE NONCLUSTERED INDEX IX_CapNhatDh_BS ON #CapNhatDh(cleanBienSo, batDau, ketThuc);
 
-        SELECT 
+        ${
+          isStrictSecondCkMatchShift(ngayDoiSoat)
+            ? buildStrict1To1CkDhMatchSql({
+                dhTable: '#CapNhatDh',
+                ckTable: '#CapNhatCk',
+                dhSoHieuCol: 'cleanSoTai',
+                dhBksCol: 'cleanBienSo',
+                ckSoHieuCol: 'cleanSoTai',
+                ckBksCol: 'cleanBienSo',
+                ckKeyCol: 'id',
+                outputTempTable: '#CapNhatMatched',
+              })
+            : `SELECT 
           p.id AS dhId,
           p.thoiGianCho AS newThoiGianCho,
           p.thucThu AS newThucThu,
@@ -1481,7 +1510,8 @@ export async function capNhatTruyThuHopDongDaGhep(
             )
           ) u
         ) AS p
-        WHERE rn_dh = 1 AND rn_ck = 1;
+        WHERE rn_dh = 1 AND rn_ck = 1;`
+        }
 
         UPDATE dh
         SET dh.thoiGianCho = COALESCE(m.newThoiGianCho, dh.thoiGianCho),
