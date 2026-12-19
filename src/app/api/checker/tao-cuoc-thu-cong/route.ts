@@ -643,6 +643,11 @@ export async function POST(request: NextRequest) {
       /^\d{4}-\d{2}-\d{2}$/.test(requestedCa) ? requestedCa : inferShiftDateFromSqlDt(orderTimeStr);
     const khuVuc = inferKhuVucFromSoTai(soTai, body.khuVuc);
 
+    await pool.request().query(`
+      IF COL_LENGTH('[checker-namthang].[dbo].[duLieuCuocXanhSm]', 'isManualCreated') IS NULL
+        ALTER TABLE [checker-namthang].[dbo].[duLieuCuocXanhSm] ADD isManualCreated BIT NULL;
+    `);
+
     const insRes = await pool
       .request()
       .input('orderId', sql.NVarChar(100), orderId)
@@ -677,7 +682,7 @@ export async function POST(request: NextRequest) {
           totalFeeDisplay, giaGsm, totalPayDisplay, veViGsm,
           soTai, status, customerPhoneNumber, serviceName,
           khuVuc, caDoiSoat, ngayGoc, isQua5h, isHuy,
-          maNhanVien, hoTen, truChenhLechGsm, ghiChuVeViGsm, nguoiTao
+          maNhanVien, hoTen, truChenhLechGsm, ghiChuVeViGsm, nguoiTao, isManualCreated
         )
         OUTPUT INSERTED.*
         VALUES (
@@ -691,7 +696,7 @@ export async function POST(request: NextRequest) {
           @totalFeeDisplay, @totalFeeDisplay, @totalPayDisplay, @totalPayDisplay,
           @soTai, 'COMPLETED', @customerPhoneNumber, @serviceName,
           @khuVuc, @caDoiSoat, @caDoiSoat, 0, 0,
-          @maNhanVien, @hoTen, @truChenhLech, @ghiChuVeViGsm, @nguoiTao
+          @maNhanVien, @hoTen, @truChenhLech, @ghiChuVeViGsm, @nguoiTao, 1
         );
       `);
 

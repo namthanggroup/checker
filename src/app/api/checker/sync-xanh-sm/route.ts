@@ -209,6 +209,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const rawNgay = (body.ngay || '').trim();
     const requestedKhuVuc = (body.khuVuc || '').trim();
+    const onlyMissing = Boolean(body.onlyMissing);
 
     if (!rawNgay) {
       return NextResponse.json(
@@ -433,6 +434,29 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Đảm bảo có cột đánh dấu cuốc thêm thủ công (+ Nhập Thủ Công) và gắn cờ tự động cho các cuốc đã nhập tay trước đó
+    await pool.request().query(`
+      IF COL_LENGTH('[checker-namthang].[dbo].[duLieuCuocXanhSm]', 'isManualCreated') IS NULL
+        ALTER TABLE [checker-namthang].[dbo].[duLieuCuocXanhSm] ADD isManualCreated BIT NULL;
+    `);
+    await pool.request().query(`
+      UPDATE x
+      SET x.isManualCreated = 1
+      FROM [checker-namthang].[dbo].[duLieuCuocXanhSm] x
+      WHERE x.isManualCreated IS NULL
+        AND (
+          x.orderId LIKE 'GSM-%'
+          OR x.nguoiTao = N'Checker'
+          OR x.nguoiTao IN (
+            SELECT tk.hoTen
+            FROM [checker-namthang].[dbo].[taiKhoan] tk WITH (NOLOCK)
+            WHERE tk.hoTen IS NOT NULL
+              AND LTRIM(RTRIM(tk.hoTen)) <> ''
+              AND LTRIM(RTRIM(tk.hoTen)) <> LTRIM(RTRIM(ISNULL(tk.tenDangNhap, '')))
+          )
+        );
+    `);
+
     // 4b. (Từ ca >= 2026-11-30) Rà soát bổ sung các cuốc đang treo IN PROCESS / SCHEDULED hoặc 0km-0đ
     //     đã tồn tại trong ca đối soát (ví dụ cuốc chuyển Qua 5h kết thúc trước 05:00 hoặc bắt đầu > 8h trước)
     //     mà list-orders của ca mới chưa trả về đầy đủ thông tin hoàn thành.
@@ -451,6 +475,7 @@ export async function POST(request: NextRequest) {
           FROM [checker-namthang].[dbo].[duLieuCuocXanhSm] WITH (NOLOCK)
           WHERE caDoiSoat = @targetCaPend
             AND ISNULL(isHuy, 0) = 0
+            AND ISNULL(isManualCreated, 0) = 0
             AND (
               UPPER(LTRIM(RTRIM(ISNULL(status, '')))) NOT IN ('COMPLETED', 'CANCELLED', 'CANCELED', N'HỦY', N'HOÀN THÀNH')
               OR (ISNULL(distance, ISNULL(kmGsm, 0)) <= 0 AND ISNULL(totalFeeDisplay, ISNULL(giaGsm, 0)) <= 0)
@@ -625,6 +650,8 @@ export async function POST(request: NextRequest) {
       const existingOtherShiftSet = new Set<string>();
       const existingQua5hSet = new Set<string>();
       const existingProtectedSameShiftSet = new Set<string>();
+      const existingManualCreatedSet = new Set<string>();
+      const existingAnySet = new Set<string>();
 
       const incomingOrderIds = Array.from(new Set(filteredOrders.map((r) => r.orderId)));
       const CHUNK_SEL = 2500;
@@ -637,6 +664,7 @@ export async function POST(request: NextRequest) {
             orderId, maCuocGsm, caDoiSoat, status, cuocDongHoId,
             ISNULL(isQua5h, 0) AS isQua5h,
             ISNULL(isManualMatch, 0) AS isManualMatch,
+            ISNULL(isManualCreated, 0) AS isManualCreated,
             ISNULL(isHuy, 0) AS isHuy,
             tienVeViGsmApDung, ghiChuVeViGsm, ISNULL(tipAmount, 0) AS tipAmount
           FROM [checker-namthang].[dbo].[duLieuCuocXanhSm] WITH (NOLOCK)
@@ -646,6 +674,11 @@ export async function POST(request: NextRequest) {
         for (const row of exRes.recordset || []) {
           const k = String(row.orderId || row.maCuocGsm || '').trim();
           if (!k) continue;
+          existingAnySet.add(k);
+          if (row.isManualCreated) {
+            existingManualCreatedSet.add(k);
+            continue;
+          }
           const rowCa = String(row.caDoiSoat || '').trim();
           if (!isCompletedRescueShift) {
             if (row.isQua5h) {
@@ -700,6 +733,14 @@ export async function POST(request: NextRequest) {
       const ordersToUpdateInPlace: any[] = [];
 
       for (const o of filteredOrders) {
+        // Bỏ qua hoàn toàn các ID Xanh SM đã được user thêm thủ công (+ Nhập Thủ Công)
+        if (existingManualCreatedSet.has(o.orderId)) {
+          continue;
+        }
+        // Chế độ đồng bộ bù (onlyMissing): chỉ chèn các ID chưa tồn tại trong DB, giữ nguyên toàn bộ bản ghi đã có
+        if (onlyMissing && existingAnySet.has(o.orderId)) {
+          continue;
+        }
         // Bỏ qua cuốc đã được chuyển Qua 5h
         if (existingQua5hSet.has(o.orderId)) {
           continue;
@@ -786,7 +827,8 @@ export async function POST(request: NextRequest) {
             status NVARCHAR(50),
             tipAmount DECIMAL(18,2)
           ) j ON (x.orderId = j.orderId OR x.maCuocGsm = j.orderId)
-          WHERE x.caDoiSoat = @targetCa;
+          WHERE x.caDoiSoat = @targetCa
+            AND ISNULL(x.isManualCreated, 0) = 0;
         `);
       }
 
@@ -804,6 +846,7 @@ export async function POST(request: NextRequest) {
             WHERE (orderId IN (SELECT value FROM OPENJSON(@jsonIds)) OR maCuocGsm IN (SELECT value FROM OPENJSON(@jsonIds)))
               AND ISNULL(isQua5h, 0) = 0
               AND ISNULL(isManualMatch, 0) = 0
+              AND ISNULL(isManualCreated, 0) = 0
               AND ISNULL(isHuy, 0) = 0
               AND (
                 caDoiSoat = @targetCaDel
