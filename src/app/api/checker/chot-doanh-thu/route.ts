@@ -1395,6 +1395,7 @@ export async function POST(request: NextRequest) {
             ckBksCol: 'cleanBks',
             ckKeyCol: 'id',
             includeLanChot: true,
+            caSqlExpr: '@ngayDoiSoat',
             outputTempTable: '#StrictChotMatched',
           })}
 

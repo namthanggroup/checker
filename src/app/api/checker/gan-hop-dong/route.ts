@@ -6,8 +6,105 @@ import sql from 'mssql';
 import { invalidateShiftWorksCache } from '@/lib/phieuCheckerCache';
 import { invalidateCheckerCache } from '@/lib/checkerCache';
 import { refreshAutoMatchSignature } from '@/lib/autoMatchAllSources';
+import {
+  CK_CROSS_SHIFT_END_MATCH_FROM_CA,
+  isCrossShiftEndMatchShift,
+  buildStrictSecondValidWhereSql,
+  buildStrictSecondPairScoreSql,
+} from '@/lib/ckDhMatchSql';
 
 export const dynamic = 'force-dynamic';
+
+async function enrichCuocWithMissingCkFrom19Dec(
+  pool: sql.ConnectionPool,
+  cuoc: any,
+  cuocCaRaw?: string | null
+) {
+  const caStr = String(cuocCaRaw || cuoc?.caDoiSoat || '').trim().slice(0, 10);
+  if (!isCrossShiftEndMatchShift(caStr) || !cuoc || cuoc.ckBatDau) return;
+
+  const strictCols = {
+    dhBatDau: '@dhBatDau',
+    dhKetThuc: '@dhKetThuc',
+    dhThanhTien: '@dhThanhTien',
+    dhKmCoKhach: '@dhKmCoKhach',
+    ckBatDau: 'u.batDau',
+    ckKetThuc: 'u.ketThuc',
+    ckThanhTien: 'u.thanhTien',
+    ckKmCoKhach: 'u.kmCoKhach',
+  };
+
+  const req = pool.request();
+  req.input('dhId', sql.Int, Number(cuoc.id));
+  req.input('caStr', sql.VarChar(20), caStr);
+  req.input('cleanSoHieu', sql.NVarChar(50), String(cuoc.cleanSoHieu || cuoc.soHieu || '').replace(/[-.\s]/g, '').toUpperCase());
+  req.input('cleanBienSo', sql.NVarChar(50), String(cuoc.cleanBienSo || cuoc.bienSo || '').replace(/[-.\s]/g, '').toUpperCase());
+  req.input('dhBatDau', sql.DateTime, cuoc.batDau || null);
+  req.input('dhKetThuc', sql.DateTime, cuoc.ketThuc || null);
+  req.input('dhThanhTien', sql.Float, Number(cuoc.thanhTien || 0));
+  req.input('dhKmCoKhach', sql.Float, Number(cuoc.kmCoKhach || 0));
+
+  const ckRes = await req.query(`
+    SELECT TOP 1
+      u.thoiGianCho,
+      u.thucThu,
+      u.batDau AS ckBatDau,
+      u.ketThuc AS ckKetThuc
+    FROM (
+      SELECT c.id, c.thoiGianCho, c.thucThu, c.batDau, c.ketThuc, c.thanhTien, c.kmCoKhach
+      FROM [checker-namthang].[dbo].[soLieuCuocKhachChot] c WITH (NOLOCK)
+      WHERE c.isLatest = 1
+        AND c.ngayDoiSoat = TRY_CAST(@caStr AS DATE)
+        AND @cleanSoHieu <> ''
+        AND (c.cleanSoHieu = @cleanSoHieu OR REPLACE(c.cleanSoHieu, 'CM', '') = REPLACE(@cleanSoHieu, 'CM', ''))
+      UNION ALL
+      SELECT c.id, c.thoiGianCho, c.thucThu, c.batDau, c.ketThuc, c.thanhTien, c.kmCoKhach
+      FROM [checker-namthang].[dbo].[soLieuCuocKhachChot] c WITH (NOLOCK)
+      WHERE c.isLatest = 1
+        AND c.ngayDoiSoat = TRY_CAST(@caStr AS DATE)
+        AND @cleanBienSo <> ''
+        AND c.cleanBks = @cleanBienSo
+        AND NOT (@cleanSoHieu <> '' AND (c.cleanSoHieu = @cleanSoHieu OR REPLACE(c.cleanSoHieu, 'CM', '') = REPLACE(@cleanSoHieu, 'CM', '')))
+    ) u
+    WHERE ${buildStrictSecondValidWhereSql(strictCols)}
+      AND NOT EXISTS (
+        SELECT 1 FROM [checker-namthang].[dbo].[duLieuCuocDongHo] dh2 WITH (NOLOCK)
+        WHERE dh2.id <> @dhId
+          AND dh2.caDoiSoat = @caStr
+          AND ((@cleanSoHieu <> '' AND dh2.cleanSoHieu = @cleanSoHieu) OR (@cleanBienSo <> '' AND dh2.cleanBienSo = @cleanBienSo))
+          AND dh2.ckBatDau = u.batDau
+          AND ISNULL(dh2.ckKetThuc, '1900-01-01') = ISNULL(u.ketThuc, '1900-01-01')
+      )
+    ORDER BY (${buildStrictSecondPairScoreSql(strictCols)}) ASC, u.id ASC
+  `);
+
+  const matched = ckRes.recordset?.[0];
+  if (!matched) return;
+
+  cuoc.ckBatDau = matched.ckBatDau;
+  cuoc.ckKetThuc = matched.ckKetThuc;
+  if (!cuoc.thoiGianCho || Number(cuoc.thoiGianCho) === 0) {
+    cuoc.thoiGianCho = Number(matched.thoiGianCho || 0);
+  }
+  if (cuoc.thucThu == null || Number(cuoc.thucThu) === 0) {
+    cuoc.thucThu = matched.thucThu;
+  }
+
+  await pool.request()
+    .input('id', sql.Int, Number(cuoc.id))
+    .input('ckBatDau', sql.DateTime, matched.ckBatDau || null)
+    .input('ckKetThuc', sql.DateTime, matched.ckKetThuc || null)
+    .input('ckThoiGianCho', sql.Float, matched.thoiGianCho != null ? Number(matched.thoiGianCho) : null)
+    .input('ckThucThu', sql.Float, matched.thucThu != null ? Number(matched.thucThu) : null)
+    .query(`
+      UPDATE [checker-namthang].[dbo].[duLieuCuocDongHo]
+      SET ckBatDau = COALESCE(ckBatDau, @ckBatDau),
+          ckKetThuc = COALESCE(ckKetThuc, @ckKetThuc),
+          thoiGianCho = CASE WHEN ISNULL(thoiGianCho, 0) = 0 AND @ckThoiGianCho IS NOT NULL THEN @ckThoiGianCho ELSE thoiGianCho END,
+          thucThu = COALESCE(thucThu, @ckThucThu)
+      WHERE id = @id
+    `);
+}
 
 function getShiftDateStr(dt: Date | string | null | undefined): string {
   if (!dt) return '';
@@ -125,7 +222,11 @@ export async function GET(request: NextRequest) {
           ISNULL(dh.kmRong, 0) AS kmRong,
           ISNULL(dh.tongKm, 0) AS tongKm,
           ISNULL(dh.thanhTien, 0) AS thanhTien,
-          ISNULL(COALESCE(dh.thoiGianCho, ck.thoiGianCho), 0) AS thoiGianCho,
+          CASE
+            WHEN ISNULL(dh.caDoiSoat, '') >= '${CK_CROSS_SHIFT_END_MATCH_FROM_CA}'
+            THEN ISNULL(COALESCE(NULLIF(dh.thoiGianCho, 0), ck.thoiGianCho, dh.thoiGianCho), 0)
+            ELSE ISNULL(COALESCE(dh.thoiGianCho, ck.thoiGianCho), 0)
+          END AS thoiGianCho,
           COALESCE(dh.thucThu, ck.thucThu) AS thucThu,
           dh.loaiCuoc,
           dh.maHopDong,
@@ -457,6 +558,7 @@ export async function POST(request: NextRequest) {
         `);
 
         for (const cuoc of dhRes.recordset) {
+          await enrichCuocWithMissingCkFrom19Dec(pool, cuoc, cuoc.caDoiSoat || hdRow.caDoiSoat);
           const thanhTienDh = Number(cuoc.thanhTien || 0);
           const kmTt = Number(cuoc.kmCoKhach || 0);
           const tgChoTt = Number(cuoc.thoiGianCho || 0);
@@ -870,10 +972,13 @@ export async function POST(request: NextRequest) {
     }
 
     // 4. Tính toán truy thu và doanh thu theo hợp đồng
+    await enrichCuocWithMissingCkFrom19Dec(pool, cuoc, cuocCa || hdCa);
+    const effectiveThoiGianChoThucTe = Number(cuoc.thoiGianCho || thoiGianChoThucTe || 0);
+
     const tinhToan = tinhToanTruyThuHopDong({
       thanhTienDongHo,
       kmThucTe,
-      thoiGianChoThucTe,
+      thoiGianChoThucTe: effectiveThoiGianChoThucTe,
       batDau: cuoc.ckBatDau || cuoc.batDau || hd.thoiGianBatDau,
       ketThuc: cuoc.ckKetThuc || cuoc.ketThuc || hd.thoiGianKetThuc,
       thucThu: cuoc.thucThu != null ? Number(cuoc.thucThu) : null,

@@ -7,11 +7,18 @@
  */
 
 export const CK_STRICT_SECOND_MATCH_FROM_CA = '2026-12-18';
+export const CK_CROSS_SHIFT_END_MATCH_FROM_CA = '2026-12-19';
 
 export function isStrictSecondCkMatchShift(ngayDoiSoat?: string | null): boolean {
   if (!ngayDoiSoat) return false;
   const clean = String(ngayDoiSoat).trim().slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(clean) && clean >= CK_STRICT_SECOND_MATCH_FROM_CA;
+}
+
+export function isCrossShiftEndMatchShift(ngayDoiSoat?: string | null): boolean {
+  if (!ngayDoiSoat) return false;
+  const clean = String(ngayDoiSoat).trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(clean) && clean >= CK_CROSS_SHIFT_END_MATCH_FROM_CA;
 }
 
 export interface StrictCkDhExprCols {
@@ -113,6 +120,8 @@ export interface BuildStrict1To1SqlOptions {
   ckBksCol: string;
   ckKeyCol: string;
   includeLanChot?: boolean;
+  ngayDoiSoat?: string | null;
+  caSqlExpr?: string;
   outputTempTable: string;
 }
 
@@ -135,6 +144,22 @@ export function buildStrict1To1CkDhMatchSql(opts: BuildStrict1To1SqlOptions): st
   const validWhere = buildStrictSecondValidWhereSql(cols);
   const scoreExpr = buildStrictSecondPairScoreSql(cols);
   const lanChotExpr = opts.includeLanChot ? 'ck.lanChot' : 'CAST(NULL AS INT)';
+
+  let endJoinGateSql = '1=0';
+  if (opts.ngayDoiSoat !== undefined) {
+    endJoinGateSql = isCrossShiftEndMatchShift(opts.ngayDoiSoat) ? '1=1' : '1=0';
+  } else if (opts.caSqlExpr) {
+    endJoinGateSql = `(${opts.caSqlExpr} IS NOT NULL AND CONVERT(VARCHAR(10), ${opts.caSqlExpr}, 120) >= '${CK_CROSS_SHIFT_END_MATCH_FROM_CA}')`;
+  }
+
+  const timeJoinWindowSql = `(
+          (ck.batDau >= DATEADD(HOUR, -3, dh.batDau) AND ck.batDau <= DATEADD(HOUR, 3, dh.batDau))
+          OR (
+            ${endJoinGateSql}
+            AND dh.ketThuc IS NOT NULL AND ck.ketThuc IS NOT NULL
+            AND ck.ketThuc >= DATEADD(HOUR, -3, dh.ketThuc) AND ck.ketThuc <= DATEADD(HOUR, 3, dh.ketThuc)
+          )
+        )`;
 
   return `
     DROP TABLE IF EXISTS #StrictCandCkDh;
@@ -163,7 +188,7 @@ export function buildStrict1To1CkDhMatchSql(opts: BuildStrict1To1SqlOptions): st
       FROM ${opts.dhTable} dh
       INNER JOIN ${opts.ckTable} ck
         ON dh.${opts.dhSoHieuCol} <> '' AND dh.${opts.dhSoHieuCol} = ck.${opts.ckSoHieuCol}
-       AND ck.batDau >= DATEADD(HOUR, -3, dh.batDau) AND ck.batDau <= DATEADD(HOUR, 3, dh.batDau)
+       AND ${timeJoinWindowSql}
       WHERE ${validWhere}
       UNION ALL
       SELECT
@@ -179,7 +204,7 @@ export function buildStrict1To1CkDhMatchSql(opts: BuildStrict1To1SqlOptions): st
       INNER JOIN ${opts.ckTable} ck
         ON dh.${opts.dhBksCol} <> '' AND dh.${opts.dhBksCol} = ck.${opts.ckBksCol}
        AND NOT (dh.${opts.dhSoHieuCol} <> '' AND dh.${opts.dhSoHieuCol} = ck.${opts.ckSoHieuCol})
-       AND ck.batDau >= DATEADD(HOUR, -3, dh.batDau) AND ck.batDau <= DATEADD(HOUR, 3, dh.batDau)
+       AND ${timeJoinWindowSql}
       WHERE ${validWhere}
     )
     SELECT dhId, ckKey, thoiGianCho, thucThu, newCkBatDau, newCkKetThuc, newLanChot, pairScore

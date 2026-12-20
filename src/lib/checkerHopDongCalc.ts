@@ -548,6 +548,7 @@ export async function dongBoTatCaCuocXeHopDong(
               ckSoHieuCol: 'cleanSoTai',
               ckBksCol: 'cleanBienSo',
               ckKeyCol: 'id',
+              ngayDoiSoat,
               outputTempTable: '#MatchedCkDh',
             })
           : `;WITH CandidateCkDh AS (
@@ -1459,6 +1460,7 @@ export async function capNhatTruyThuHopDongDaGhep(
                 ckSoHieuCol: 'cleanSoTai',
                 ckBksCol: 'cleanBienSo',
                 ckKeyCol: 'id',
+                ngayDoiSoat,
                 outputTempTable: '#CapNhatMatched',
               })
             : `SELECT 

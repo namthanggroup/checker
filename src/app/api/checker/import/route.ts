@@ -730,8 +730,8 @@ export async function POST(request: NextRequest) {
           FROM #TmpCkStaging;
         END
 
-        CREATE NONCLUSTERED INDEX IX_AllVehCk_SH ON #AllVehCkForMatch(cleanSoHieu, batDau);
-        CREATE NONCLUSTERED INDEX IX_AllVehCk_BKS ON #AllVehCkForMatch(cleanBks, batDau);
+        CREATE NONCLUSTERED INDEX IX_AllVehCk_SH ON #AllVehCkForMatch(cleanSoHieu, batDau, ketThuc);
+        CREATE NONCLUSTERED INDEX IX_AllVehCk_BKS ON #AllVehCkForMatch(cleanBks, batDau, ketThuc);
 
         IF @caDoiSoat IS NOT NULL AND @caDoiSoat >= '${CK_STRICT_SECOND_MATCH_FROM_CA}'
         BEGIN
@@ -743,6 +743,7 @@ export async function POST(request: NextRequest) {
             ckSoHieuCol: 'cleanSoHieu',
             ckBksCol: 'cleanBks',
             ckKeyCol: 'ckIdx',
+            caSqlExpr: '@caDoiSoat',
             outputTempTable: '#StrictImportMatched',
           })}
 

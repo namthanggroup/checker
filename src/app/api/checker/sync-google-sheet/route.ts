@@ -1024,6 +1024,7 @@ export async function POST(request: NextRequest) {
                   ckSoHieuCol: 'cleanSoHieu',
                   ckBksCol: 'cleanBks',
                   ckKeyCol: 'ckIdx',
+                  caSqlExpr: '@caDoiSoat',
                   outputTempTable: '#StrictGsMatched',
                 })}
 
