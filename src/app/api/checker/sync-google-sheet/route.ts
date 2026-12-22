@@ -15,6 +15,13 @@ import {
   isStrictSecondCkMatchShift,
   buildStrict1To1CkDhMatchSql,
 } from '@/lib/ckDhMatchSql';
+import {
+  detectBatchCurrencyDotIsDecimal,
+  detectEnglishDecimalDotFromSamples,
+  isCurrencyHeaderName,
+  isSmartCurrencyShift,
+  parseSmartVNCurrency,
+} from '@/lib/ckCurrencyParse';
 import sql from 'mssql';
 import * as XLSX from 'xlsx';
 
@@ -182,7 +189,11 @@ function findVal(r: any, candidates: string[]): any {
   return undefined;
 }
 
-function parseExcelWorksheet(ws: any, preserveWaitingMinutes = false): any[] {
+function parseExcelWorksheet(
+  ws: any,
+  preserveWaitingMinutes = false,
+  smartCurrencyShift = false
+): any[] {
   if (!ws || !ws['!ref']) return [];
   try {
     const range = XLSX.utils.decode_range(ws['!ref']);
@@ -192,12 +203,34 @@ function parseExcelWorksheet(ws: any, preserveWaitingMinutes = false): any[] {
       headers.push(cell ? String(cell.v).trim().replace(/\r\n/g, '\n') : `col_${C}`);
     }
 
+    let wsDotIsDecimal = false;
+    if (smartCurrencyShift) {
+      const currencySamples: string[] = [];
+      const scanEndRow = Math.min(range.e.r, range.s.r + 500);
+      for (let C = range.s.c; C <= range.e.c; ++C) {
+        if (!isCurrencyHeaderName(headers[C - range.s.c])) continue;
+        for (let R = range.s.r + 1; R <= scanEndRow; ++R) {
+          const cObj = ws[XLSX.utils.encode_cell({ r: R, c: C })];
+          if (!cObj) continue;
+          if (typeof cObj.v === 'string' && cObj.v.trim()) {
+            currencySamples.push(cObj.v);
+          } else if (typeof cObj.w === 'string' && cObj.w.trim()) {
+            currencySamples.push(cObj.w);
+          }
+        }
+      }
+      wsDotIsDecimal = detectEnglishDecimalDotFromSamples(currencySamples);
+    }
+
     const rows: any[] = [];
     for (let R = range.s.r + 1; R <= range.e.r; ++R) {
       const row: any = {};
+      if (wsDotIsDecimal) {
+        Object.defineProperty(row, '__wsDotIsDecimal', { value: true, enumerable: false });
+      }
       let hasData = false;
       for (let C = range.s.c; C <= range.e.c; ++C) {
-        const header = headers[C];
+        const header = headers[C - range.s.c];
         if (!header) continue;
         const cell = ws[XLSX.utils.encode_cell({ r: R, c: C })];
         if (!cell) {
@@ -253,6 +286,13 @@ function parseExcelWorksheet(ws: any, preserveWaitingMinutes = false): any[] {
           }
           row[header] = cell.v;
         } else {
+          if (wsDotIsDecimal && isCurrencyHeaderName(header) && typeof cell.v === 'string') {
+            const trimmed = cell.v.trim();
+            if (/^-?\d[\d.,]*$/.test(trimmed)) {
+              row[header] = parseSmartVNCurrency(trimmed, true);
+              continue;
+            }
+          }
           row[header] = cell.w !== undefined ? cell.w : cell.v !== undefined ? cell.v : '';
         }
       }
@@ -431,9 +471,11 @@ export async function POST(request: NextRequest) {
 
         const rawDhRows = parseExcelWorksheet(
           wb.Sheets[dhSheetName],
-          isStrictSecondCkMatchShift(caDoiSoatTarget)
+          isStrictSecondCkMatchShift(caDoiSoatTarget),
+          isSmartCurrencyShift(caDoiSoatTarget)
         );
         if (rawDhRows.length > 0) {
+          const dhDotIsDecimal = detectBatchCurrencyDotIsDecimal(rawDhRows, caDoiSoatTarget);
           const payloadItems = rawDhRows
             .map((r: any) => {
               const soHieu = String(
@@ -490,7 +532,7 @@ export async function POST(request: NextRequest) {
                 rawTongKm !== undefined && rawTongKm !== null && rawTongKm !== ''
                   ? roundKm2(parseVNKM(rawTongKm))
                   : roundKm2(kmCoKhach + kmRong);
-              const thanhTien = parseVNCurrency(
+              const thanhTien = parseSmartVNCurrency(
                 findVal(r, [
                   'thanhTien',
                   'Thành tiền',
@@ -500,7 +542,8 @@ export async function POST(request: NextRequest) {
                   'Giá Thô',
                   'Tổng tiền',
                   'ThanhTien',
-                ])
+                ]),
+                dhDotIsDecimal
               );
               const diemDau = String(
                 findVal(r, [
@@ -540,7 +583,7 @@ export async function POST(request: NextRequest) {
                   'ThoiGianCho',
                 ])
               );
-              const thucThu = parseVNCurrency(
+              const thucThu = parseSmartVNCurrency(
                 findVal(r, [
                   'thucThu',
                   'Thực thu',
@@ -548,7 +591,8 @@ export async function POST(request: NextRequest) {
                   'Số tiền thực thu',
                   'Thực thu TX nhập',
                   'ThucThu',
-                ])
+                ]),
+                dhDotIsDecimal
               );
 
               if (!soHieu && !bienSo) return null;
@@ -724,10 +768,12 @@ export async function POST(request: NextRequest) {
 
         const rawCkRows = parseExcelWorksheet(
           wb.Sheets[ckSheetName],
-          isStrictSecondCkMatchShift(caDoiSoatTarget)
+          isStrictSecondCkMatchShift(caDoiSoatTarget),
+          isSmartCurrencyShift(caDoiSoatTarget)
         );
         if (rawCkRows.length > 0) {
           allStagingCuocKhachRows.push(...rawCkRows);
+          const ckDotIsDecimal = detectBatchCurrencyDotIsDecimal(rawCkRows, caDoiSoatTarget);
 
           const payloadItems = rawCkRows
             .map((r: any, idx: number) => {
@@ -754,11 +800,13 @@ export async function POST(request: NextRequest) {
                   'gioCho',
                 ])
               );
-              const thucThu = parseVNCurrency(
-                findVal(r, ['thucThu', 'Thực thu', 'Số tiền thực thu', 'Thực thu (lái xe nhập)'])
+              const thucThu = parseSmartVNCurrency(
+                findVal(r, ['thucThu', 'Thực thu', 'Số tiền thực thu', 'Thực thu (lái xe nhập)']),
+                ckDotIsDecimal
               );
-              const thanhTien = parseVNCurrency(
-                findVal(r, ['thanhTien', 'Thành tiền', 'Thành Tiền', 'Doanh Thu', 'doanhThu'])
+              const thanhTien = parseSmartVNCurrency(
+                findVal(r, ['thanhTien', 'Thành tiền', 'Thành Tiền', 'Doanh Thu', 'doanhThu']),
+                ckDotIsDecimal
               );
               const kmCoKhach = roundKm2(
                 parseVNKM(
@@ -775,7 +823,7 @@ export async function POST(request: NextRequest) {
                 rawTongKm !== undefined && rawTongKm !== null && rawTongKm !== ''
                   ? roundKm2(parseVNKM(rawTongKm))
                   : roundKm2(kmCoKhach + kmRong);
-              const phiCho = parseVNCurrency(findVal(r, ['phiCho', 'Phí chờ']));
+              const phiCho = parseSmartVNCurrency(findVal(r, ['phiCho', 'Phí chờ']), ckDotIsDecimal);
               const laiXe = String(
                 findVal(r, ['laiXe', 'Lái xe', 'Họ tên tài xế', 'hoTenTaiXe']) || ''
               )

@@ -17,6 +17,14 @@ import {
 import * as XLSX from 'xlsx';
 import { CheckerTabType } from '@/types/checker';
 import { useConfirm } from '@/components/ui';
+import {
+  detectEnglishDecimalDotFromSamples,
+  inferShiftDateFromDateTimeText,
+  isCurrencyHeaderName,
+  isSmartCurrencyShift,
+  normalizeShiftDateIso,
+  parseSmartVNCurrency,
+} from '@/lib/ckCurrencyParse';
 
 interface CheckerImportModalProps {
   isOpen: boolean;
@@ -508,13 +516,53 @@ export default function CheckerImportModal({
         headers.push(cell && cell.v !== undefined && cell.v !== null ? String(cell.v).trim().replace(/\r\n/g, '\n') : `col_${C}`);
       }
 
+      let wsDotIsDecimal = false;
+      if (selectedTab === 'so-lieu-cuoc-khach' || selectedTab === 'cuoc-xe-dong-ho') {
+        let effectiveModalCa = normalizeShiftDateIso(ngayDoiSoat);
+        if (!effectiveModalCa) {
+          const dtColIdx = headers.findIndex((h) => /bắt đầu|batdau|giờ đón|thời gian/i.test(h));
+          if (dtColIdx >= 0 && headerRowIdx + 1 <= range.e.r) {
+            const firstDtCell = ws[XLSX.utils.encode_cell({ r: headerRowIdx + 1, c: range.s.c + dtColIdx })];
+            if (firstDtCell) {
+              if (typeof firstDtCell.v === 'number' && firstDtCell.v > 30000) {
+                const utcMs = Math.round((firstDtCell.v - 25569) * 86400) * 1000;
+                const shifted = new Date(utcMs - 5 * 3600 * 1000);
+                if (!isNaN(shifted.getTime())) effectiveModalCa = shifted.toISOString().slice(0, 10);
+              } else {
+                effectiveModalCa = inferShiftDateFromDateTimeText(firstDtCell.v ?? firstDtCell.w);
+              }
+            }
+          }
+        }
+        if (isSmartCurrencyShift(effectiveModalCa)) {
+          const currencySamples: string[] = [];
+          const scanEndRow = Math.min(range.e.r, headerRowIdx + 500);
+          for (let C = range.s.c; C <= range.e.c; ++C) {
+            if (!isCurrencyHeaderName(headers[C - range.s.c])) continue;
+            for (let R = headerRowIdx + 1; R <= scanEndRow; ++R) {
+              const cObj = ws[XLSX.utils.encode_cell({ r: R, c: C })];
+              if (!cObj) continue;
+              if (typeof cObj.v === 'string' && cObj.v.trim()) {
+                currencySamples.push(cObj.v);
+              } else if (typeof cObj.w === 'string' && cObj.w.trim()) {
+                currencySamples.push(cObj.w);
+              }
+            }
+          }
+          wsDotIsDecimal = detectEnglishDecimalDotFromSamples(currencySamples);
+        }
+      }
+
       const rows: any[] = [];
       for (let R = headerRowIdx + 1; R <= range.e.r; ++R) {
         const row: any = {};
+        if (wsDotIsDecimal) {
+          Object.defineProperty(row, '__wsDotIsDecimal', { value: true, enumerable: false });
+        }
         let hasData = false;
         let isSummaryRow = false;
         for (let C = range.s.c; C <= range.e.c; ++C) {
-          const header = headers[C];
+          const header = headers[C - range.s.c];
           if (!header) continue;
           const cell = ws[XLSX.utils.encode_cell({ r: R, c: C })];
           if (!cell) {
@@ -567,6 +615,13 @@ export default function CheckerImportModal({
             // Cột số: giữ nguyên giá trị số gốc cell.v (number)
             row[header] = cell.v;
           } else {
+            if (wsDotIsDecimal && isCurrencyHeaderName(header) && typeof cell.v === 'string') {
+              const trimmed = cell.v.trim();
+              if (/^-?\d[\d.,]*$/.test(trimmed)) {
+                row[header] = parseSmartVNCurrency(trimmed, true);
+                continue;
+              }
+            }
             row[header] = typeof cell.v === 'string' ? cell.v.trim() : (cell.w !== undefined ? cell.w : (cell.v !== undefined ? cell.v : ''));
           }
         }

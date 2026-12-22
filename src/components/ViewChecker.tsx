@@ -13,6 +13,10 @@ function isHopDongChienLuocPhuQuocRecord(r: any): boolean {
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import SmartDateTimeInput, { parseSmartDateTimeInput } from '@/components/SmartDateTimeInput';
 import {
+  detectBatchCurrencyDotIsDecimal,
+  parseSmartVNCurrency,
+} from '@/lib/ckCurrencyParse';
+import {
   getAllowedKhuVucsByCongTyId,
   getCompanyNameById,
   inferCongTyIdFromSoHieuStrict,
@@ -3105,6 +3109,8 @@ export default function ViewChecker({
         return;
       }
 
+      const dotIsDecimal = detectBatchCurrencyDotIsDecimal(rawRows, ngayDoiSoat);
+
       const parsed: SoLieuCuocKhachRecord[] = rawRows.map((r: any, idx: number) => {
         const soHieu = String(r['Số hiệu'] || r['soHieu'] || r['Số tài'] || r['soTai'] || '').trim();
         const bienKiemSoat = String(r['Biển số'] || r['bienSo'] || r['Biển kiểm soát'] || r['bienKiemSoat'] || r['BKS'] || '').trim();
@@ -3112,15 +3118,15 @@ export default function ViewChecker({
         const ketThuc = r['Kết thúc'] || r['ketThuc'] || r['Thời gian kết thúc'] || '';
 
         const thoiGianCho = parseVNMinute(r['Thời gian chờ (p)'] ?? r['Thời gian chờ'] ?? r['thoiGianCho']);
-        const thucThu = parseVNCurrency(r['Thực thu'] ?? r['thucThu'] ?? r['Số tiền thực thu']);
+        const thucThu = parseSmartVNCurrency(r['Thực thu'] ?? r['thucThu'] ?? r['Số tiền thực thu'], dotIsDecimal);
         const laiXe = String(r['Lái xe'] || r['laiXe'] || r['Họ tên tài xế'] || '').trim();
         const roundKm2 = (v: number) => (!v || isNaN(v) ? 0 : Math.round(Number(v.toPrecision(12)) * 100) / 100);
         const kmCoKhach = roundKm2(parseVNKM(r['KM có khách'] ?? r['kmCoKhach']));
         const kmRong = roundKm2(parseVNKM(r['KM rỗng'] ?? r['kmRong']));
         const rawTongKm = r['Tổng KM'] ?? r['tongKm'];
         const tongKm = rawTongKm !== undefined && rawTongKm !== null && rawTongKm !== '' ? roundKm2(parseVNKM(rawTongKm)) : roundKm2(kmCoKhach + kmRong);
-        const phiCho = parseVNCurrency(r['Phí chờ'] ?? r['phiCho']);
-        const thanhTien = parseVNCurrency(r['Thành tiền'] ?? r['thanhTien']);
+        const phiCho = parseSmartVNCurrency(r['Phí chờ'] ?? r['phiCho'], dotIsDecimal);
+        const thanhTien = parseSmartVNCurrency(r['Thành tiền'] ?? r['thanhTien'], dotIsDecimal);
         let hinhThucThanhToan = String(r['Hình thức thanh toán'] || r['hinhThucThanhToan'] || 'Đi theo đồng hồ').trim();
         let diemDau = String(r['Điểm đầu'] || r['diemDau'] || '').trim();
         let diemCuoi = String(r['Điểm cuối'] || r['diemCuoi'] || '').trim();

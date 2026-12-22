@@ -15,6 +15,10 @@ import {
   buildStrict1To1CkDhMatchSql,
 } from '@/lib/ckDhMatchSql';
 import {
+  detectBatchCurrencyDotIsDecimal,
+  parseSmartVNCurrency,
+} from '@/lib/ckCurrencyParse';
+import {
   normalizeDriverCode,
   sqlNormalizeDriverCode,
 } from '@/lib/driverCodeNormalizer';
@@ -356,19 +360,20 @@ export async function POST(request: NextRequest) {
 
     // 0. IMPORT SỐ LIỆU CUỐC KHÁCH (RÀ SOÁT) -> LƯU VÀO soLieuCuocKhachChot, CẬP NHẬT THỰC THU & THỜI GIAN CHỜ SANG CUỐC ĐỒNG HỒ VÀ TÍNH LẠI TRUY THU HỢP ĐỒNG (MỤC 31 & 32)
     if (tab === 'so-lieu-cuoc-khach') {
+      const ckDotIsDecimal = detectBatchCurrencyDotIsDecimal(rows, caDoiSoatTarget);
       const payloadItems = rows.map((r: any, idx: number) => {
         const soHieu = String(findVal(r, ['soHieu', 'Số hiệu', 'Số Tài', 'soTai', 'Mã xe']) || '').trim();
         const bienKiemSoat = String(findVal(r, ['bienKiemSoat', 'Biển kiểm soát', 'bienSo', 'Biển số', 'BKS']) || '').trim();
         const batDau = parseVNDateTime(findVal(r, ['batDau', 'Bắt đầu', 'Thời gian bắt đầu', 'Giờ Đón', 'thoiGianTao']));
         const ketThuc = parseVNDateTime(findVal(r, ['ketThuc', 'Kết thúc', 'Thời gian kết thúc', 'Giờ Trả']));
         const thoiGianCho = parseVNMinute(findVal(r, ['thoiGianCho', 'Thời gian chờ (p)', 'Thời gian chờ', 'Phút chờ', 'Thời gian chờ (phút)']));
-        const thucThu = parseVNCurrency(findVal(r, ['thucThu', 'Thực thu', 'Số tiền thực thu', 'Thực thu (lái xe nhập)']));
-        const thanhTien = parseVNCurrency(findVal(r, ['thanhTien', 'Thành tiền', 'Thành Tiền', 'Doanh Thu', 'doanhThu']));
+        const thucThu = parseSmartVNCurrency(findVal(r, ['thucThu', 'Thực thu', 'Số tiền thực thu', 'Thực thu (lái xe nhập)']), ckDotIsDecimal);
+        const thanhTien = parseSmartVNCurrency(findVal(r, ['thanhTien', 'Thành tiền', 'Thành Tiền', 'Doanh Thu', 'doanhThu']), ckDotIsDecimal);
         const kmCoKhach = roundKm2(parseVNKM(findVal(r, ['kmCoKhach', 'KM có khách', 'KM CK', 'Km khách'])));
         const kmRong = roundKm2(parseVNKM(findVal(r, ['kmRong', 'KM rỗng', 'KM Rỗng', 'KM trống'])));
         const rawTongKm = findVal(r, ['tongKm', 'Tổng KM', 'KM Tổng']);
         const tongKm = rawTongKm !== undefined && rawTongKm !== null && rawTongKm !== '' ? roundKm2(parseVNKM(rawTongKm)) : roundKm2(kmCoKhach + kmRong);
-        const phiCho = parseVNCurrency(findVal(r, ['phiCho', 'Phí chờ']));
+        const phiCho = parseSmartVNCurrency(findVal(r, ['phiCho', 'Phí chờ']), ckDotIsDecimal);
         const laiXe = String(findVal(r, ['laiXe', 'Lái xe', 'Họ tên tài xế', 'hoTenTaiXe']) || '').trim().toUpperCase().slice(0, 255);
         let hinhThucThanhToan = String(findVal(r, ['hinhThucThanhToan', 'Hình thức thanh toán']) || 'Đi theo đồng hồ').trim().slice(0, 100);
         let diemDau = String(findVal(r, ['diemDau', 'Điểm đầu', 'Điểm đón']) || '').trim().slice(0, 500);
@@ -1007,6 +1012,7 @@ export async function POST(request: NextRequest) {
 
     // 1. IMPORT CUỐC XE ĐỒNG HỒ (THÔ) - 10 CỘT CHUẨN THEO SHEET (TỐI ƯU SIÊU TỐC BẰNG OPENJSON)
     if (tab === 'cuoc-xe-dong-ho') {
+      const dhDotIsDecimal = detectBatchCurrencyDotIsDecimal(rows, caDoiSoatTarget);
       const payloadItems = rows.map((r: any) => {
         const soHieu = String(findVal(r, ['soHieu', 'Số hiệu', 'Số Tài', 'soTai', 'Mã xe']) || '').trim();
         const bienSo = String(findVal(r, ['bienSo', 'Biển số', 'BKS', 'bienKiemSoat', 'Biển Kiểm Soát']) || '').trim();
@@ -1016,11 +1022,11 @@ export async function POST(request: NextRequest) {
         const kmRong = roundKm2(parseVNKM(findVal(r, ['kmRong', 'KM rỗng', 'KM Rỗng', 'KM trống', 'KmRong'])));
         const rawTongKm = findVal(r, ['tongKm', 'Tổng KM', 'KM Tổng', 'kmVanDoanh', 'Tổng kilomet', 'TongKm', 'KmTong']);
         const tongKm = rawTongKm !== undefined && rawTongKm !== null && rawTongKm !== '' ? roundKm2(parseVNKM(rawTongKm)) : roundKm2(kmCoKhach + kmRong);
-        const thanhTien = parseVNCurrency(findVal(r, ['thanhTien', 'Thành tiền', 'Thành Tiền', 'Doanh Thu', 'doanhThu', 'Giá Thô', 'Tổng tiền', 'ThanhTien']));
+        const thanhTien = parseSmartVNCurrency(findVal(r, ['thanhTien', 'Thành tiền', 'Thành Tiền', 'Doanh Thu', 'doanhThu', 'Giá Thô', 'Tổng tiền', 'ThanhTien']), dhDotIsDecimal);
         const diemDau = String(findVal(r, ['diemDau', 'Điểm đầu', 'Điểm Đi', 'Địa Điểm Đón', 'Điểm đón', 'DiemDau', 'DiemDi']) || '').trim().slice(0, 255);
         const diemCuoi = String(findVal(r, ['diemCuoi', 'Điểm cuối', 'Điểm Đón', 'Điểm Đến', 'Địa Điểm Trả', 'Điểm trả', 'DiemCuoi', 'DiemDon', 'DiemDen']) || '').trim().slice(0, 255);
         const thoiGianCho = parseVNMinute(findVal(r, ['thoiGianCho', 'Thời gian chờ (p)', 'Thời gian chờ', 'Phút chờ', 'Thời gian chờ (phút)', 'ThoiGianCho']));
-        const thucThu = parseVNCurrency(findVal(r, ['thucThu', 'Thực thu', 'Thực thu (lái xe nhập)', 'Số tiền thực thu', 'Thực thu TX nhập', 'Thực thu TX nhập (Tham khảo)', 'ThucThu']));
+        const thucThu = parseSmartVNCurrency(findVal(r, ['thucThu', 'Thực thu', 'Thực thu (lái xe nhập)', 'Số tiền thực thu', 'Thực thu TX nhập', 'Thực thu TX nhập (Tham khảo)', 'ThucThu']), dhDotIsDecimal);
 
         let rowCaDoiSoat = caDoiSoatTarget;
         if (!rowCaDoiSoat && batDau) {
